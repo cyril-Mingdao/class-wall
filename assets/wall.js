@@ -3,7 +3,8 @@
  * wall.js — 投影舞台的畫面：便利貼牆、文字雲、提問（按讚排序）、放大顯示。
  * 教師模式（owner）每則貼文多一排管理鈕：data-act＝pin 置頂｜focus 放大｜done 已回答｜hide 隱藏｜del 刪除｜ok 通過審核。
  */
-import { esc, playerLabel, visiblePosts, pendingPosts, sortPosts, KINDS, KIND_ICON, hhmm } from './core.js?v=2';
+import { esc, playerLabel, visiblePosts, pendingPosts, sortPosts, KINDS, KIND_ICON, hhmm } from './core.js?v=3';
+import { FEELINGS, FEEL_INDEX } from './feel.js?v=3';
 
 const nameOf = (s, p) => (s.meta.anon ? '' : playerLabel(s.players[p.uid]) || '（已離開）');
 
@@ -71,6 +72,30 @@ function cloudHTML(s, owner) {
     <span class="cw c${i % 5}" data-w="${(t.n / max).toFixed(3)}" data-n="${t.n}" title="${t.n} 人">${esc(t.text)}${t.n > 1 ? `<sup>${t.n}</sup>` : ''}</span>`).join('')}</div>`;
 }
 
+/** 情緒：左正面、右負面，各自一朵文字雲（字下方小字臺羅），標題列顯示人次與比例。 */
+function feelHTML(s) {
+  const list = visiblePosts(s);
+  if (!list.length) return emptyHTML(s);
+  const side = { pos: [], neg: [] };
+  for (const p of list) { const f = FEEL_INDEX.get(p.text.trim()); (f ? side[f.side] : side.pos).push(p); }
+  const total = list.length;
+  const col = (k) => {
+    const terms = cloudTerms(side[k]);
+    const max = terms.length ? terms[0].n : 1;
+    const pct = Math.round((side[k].length / total) * 100);
+    return `<section class="feel-col ${k}">
+      <h2 class="feel-head"><span>${FEELINGS[k].icon} ${FEELINGS[k].label}</span><b>${side[k].length}</b><small>人次・${pct}%</small></h2>
+      ${terms.length ? `<div class="cloud" data-cloud>${terms.map((t, i) => {
+        const f = FEEL_INDEX.get(t.text);
+        return `<span class="cw ${k}${i % 3}" data-w="${(t.n / max).toFixed(3)}" title="${t.n} 人">${esc(t.text)}${t.n > 1 ? `<sup>${t.n}</sup>` : ''}${f ? `<small class="cw-tl">${esc(f.tl)}</small>` : ''}</span>`;
+      }).join('')}</div>` : '<div class="bigmsg sm">還沒有人選</div>'}
+    </section>`;
+  };
+  return `<div class="feel-wall">
+    <div class="feel-bar" title="正面 ${side.pos.length}・負面 ${side.neg.length}"><i style="flex:${side.pos.length || 0.0001}"></i><i class="n" style="flex:${side.neg.length || 0.0001}"></i></div>
+    <div class="feel-cols">${col('pos')}${col('neg')}</div></div>`;
+}
+
 function emptyHTML(s) {
   if (s.meta.state !== 'open') return '<div class="bigmsg">目前暫停輸入</div>';
   return `<div class="bigmsg">等待大家輸入…<small>${esc(KIND_ICON[s.meta.kind] || '')} ${esc(KINDS[s.meta.kind] || '')}</small></div>`;
@@ -89,7 +114,8 @@ export function stageHTML(s, { owner = false } = {}) {
     const n = s.posts.filter((p) => !p.hide).length;
     return `<div class="bigmsg veil">🙈 已收到 <b>${n}</b> 則<small>老師公開後才會顯示</small></div>`;
   }
-  const body = s.meta.kind === 'cloud' ? cloudHTML(s, owner) : s.meta.kind === 'qa' ? qaHTML(s, owner) : wallHTML(s, owner);
+  const k = s.meta.kind;
+  const body = k === 'cloud' ? cloudHTML(s, owner) : k === 'qa' ? qaHTML(s, owner) : k === 'feel' ? feelHTML(s) : wallHTML(s, owner);
   return `${owner && s.meta.veil ? '<div class="veil-bar">🙈 目前投影「不公開」，學生畫面與監看分頁只看到則數</div>' : ''}${body}`;
 }
 
@@ -124,12 +150,13 @@ export function focusHTML(s, { owner = false } = {}) {
  * 只用 opacity 淡入，不用 transform 動畫（量尺寸時 transform 會讓量到的大小不準）。
  */
 export function layoutCloud(root) {
-  const box = root.querySelector('[data-cloud]');
-  if (!box) return;
+  root.querySelectorAll('[data-cloud]').forEach(layoutOne);
+}
+function layoutOne(box) {
   const W = box.clientWidth, H = box.clientHeight;
   if (W < 40 || H < 40) return;
   const words = [...box.querySelectorAll('.cw')];
-  const base = Math.min(W / 7, H / 4.2, 140);
+  const base = Math.min(W / (box.closest('.feel-col') ? 5 : 7), H / 4.2, 140);
   for (let scale = 1, tries = 0; tries < 10; tries++, scale *= 0.86) {
     const placed = [];
     let ok = true;

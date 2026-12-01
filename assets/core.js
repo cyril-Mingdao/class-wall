@@ -19,7 +19,7 @@
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.5';
 /** 網站版本：改版時連同各頁 import／CSS 的 ?v= 一起調高，手機才不會讀到快取舊檔 */
-export const APP_VERSION = '2';
+export const APP_VERSION = '3';
 
 export const TEACHERS = [
   'cyril@ms.mingdao.edu.tw',
@@ -48,19 +48,20 @@ export const DEPARTMENTS = [
 export const OTHER_CLASS = '其他';
 
 /* ── 題型與預設值 ── */
-export const KINDS = { wall: '便利貼', cloud: '文字雲', qa: '提問' };
-export const KIND_ICON = { wall: '🗒', cloud: '☁', qa: '🙋' };
+export const KINDS = { wall: '便利貼', cloud: '文字雲', qa: '提問', feel: '情緒' };
+export const KIND_ICON = { wall: '🗒', cloud: '☁', qa: '🙋', feel: '💗' };
 export const KIND_HINT = {
   wall: '每則輸入一張便利貼，投影在牆上',
   cloud: '輸入短短的詞，越多人寫一樣的字越大',
   qa: '提出問題，同學可以按 👍 讓好問題往上排',
+  feel: '點選符合你感受的情緒詞（正面／負面）',
 };
 export const TEXT_MAX = 140;
 export const PROMPT_MAX = 200;
 export const DEFAULT_META = {
   round: '1',          // 目前題號（字串，規則要跟路徑 $round 比對）
   prompt: '',          // 題目文字
-  kind: 'wall',        // wall 便利貼｜cloud 文字雲｜qa 提問
+  kind: 'wall',        // wall 便利貼｜cloud 文字雲｜qa 提問｜feel 情緒（v03，學生點選情緒詞）
   state: 'open',       // open 開放輸入｜closed 暫停輸入
   veil: false,         // true：投影先不顯示學生的字（老師按「公開」再顯示）
   moderate: false,     // true：老師審核通過才出現在投影
@@ -85,7 +86,7 @@ export async function loadFirebase({ appName } = {}) {
   } catch {}
   let cfg;
   try {
-    cfg = await import('../config/firebase-config.js?v=2');
+    cfg = await import('../config/firebase-config.js?v=3');
   } catch {
     throw Object.assign(new Error('NO_CONFIG'), { code: 'NO_CONFIG' });
   }

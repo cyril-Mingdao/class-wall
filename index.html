@@ -17,7 +17,7 @@
 <title>課堂互動牆・投影</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23FFD400'/><text x='50' y='72' font-size='64' text-anchor='middle'>💬</text></svg>">
 <link rel="stylesheet" href="fonts/tauhu.css">
-<link rel="stylesheet" href="assets/app.css?v=2">
+<link rel="stylesheet" href="assets/app.css?v=3">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
@@ -39,8 +39,10 @@ import {
   bootFirebase, isTeacherUser, teacherName, mountAccountMenu, googleSignIn, authErrorText, watchRoom, newRoomId, normalizeRoom,
   DEFAULT_META, KINDS, KIND_ICON, KIND_HINT, PROMPT_MAX, visiblePosts, pendingPosts, playerLabel, seatOf, cleanClassName, cleanText,
   esc, $, toast, ask, patch, qrImg, rocDate, hhmm,
-} from './assets/core.js?v=2';
-import { stageHTML, pendingHTML, focusHTML, layoutCloud } from './assets/wall.js?v=2';
+} from './assets/core.js?v=3';
+import { stageHTML, pendingHTML, focusHTML, layoutCloud } from './assets/wall.js?v=3';
+import { PRESETS } from './assets/feel.js?v=3';
+const presetsHTML = (cls = '') => `<div class="presets ${cls}">${PRESETS.map((p, i) => `<button type="button" class="preset" data-preset="${i}" title="題型：${KINDS[p.kind]}"><span>${KIND_ICON[p.kind]}</span>${esc(p.prompt)}</button>`).join('')}</div>`;
 
 const main = $('#main');
 const base = new URL('./', location.href).href;
@@ -166,6 +168,7 @@ async function picker(fb, user) {
       <h2>開一面互動牆</h2>
       <form id="fNew" class="new-room">
         <label>班級名稱<input id="cName" maxlength="20" required placeholder="例如 KJ21、高一3" autocomplete="off"></label>
+        <div class="field"><span class="flabel">常用題目（點一下帶入）</span>${presetsHTML()}</div>
         <label>第一題（可稍後再填）<textarea id="cPrompt" maxlength="${PROMPT_MAX}" rows="2" placeholder="例如：用一句台語講你今仔日的心情"></textarea></label>
         <div class="kind-seg" role="radiogroup" aria-label="題型">${Object.entries(KINDS).map(([k, t], i) => `
           <label class="kopt"><input type="radio" name="kind" value="${k}" ${i ? '' : 'checked'}><span>${KIND_ICON[k]} ${t}</span></label>`).join('')}</div>
@@ -176,6 +179,14 @@ async function picker(fb, user) {
         <ul class="plist">${rooms.map((r) => `<li><span class="who">${r.rid}<small>${new Date(r.createdAt).toLocaleString('zh-TW')}</small></span>
           <button class="btn sm" data-rid="${r.rid}">繼續</button></li>`).join('')}</ul>` : ''}
     </div>`;
+  main.querySelector('.presets').onclick = (e) => {
+    const b = e.target.closest('[data-preset]');
+    if (!b) return;
+    const pr = PRESETS[b.dataset.preset];
+    $('#cPrompt').value = pr.prompt;
+    const radio = main.querySelector(`input[name=kind][value=${pr.kind}]`);
+    if (radio) radio.checked = true;
+  };
   $('#fNew').onsubmit = async (e) => {
     e.preventDefault();
     const className = cleanClassName($('#cName').value);
@@ -218,7 +229,10 @@ function enterRoom(fb, rid, { owner, user = null }) {
     <div class="room${owner ? ' owner' : ''}">
       <section class="stage">
         <div class="stage-head" id="stHead"></div>
-        <div class="stage-body" id="stBody"></div>
+        <div class="stage-row">
+          <div class="stage-body" id="stBody"></div>
+          <aside class="qr-panel" id="qrPanel" hidden></aside>
+        </div>
       </section>
       ${owner ? `<aside class="side" id="side">
         <div class="panel" id="cQ"></div>
@@ -237,7 +251,11 @@ function enterRoom(fb, rid, { owner, user = null }) {
   let draftKind = null;     // 教師正在編輯的題型（還沒按儲存前只存在本頁）
   let draftPrompt = null;   // 教師正在打的題目（重繪時保留，不會被蓋掉）
   let showPlayers = false;
-  let qrBig = false;
+  // v03：大 QR code 面板（教室後排也掃得到）。監看分頁預設展開、教師模式預設收合；各自記在這台電腦
+  const QR_KEY = `wall.qr.${owner ? 't' : 'p'}`;
+  let qrOpen = !owner;
+  try { const v = localStorage.getItem(QR_KEY); if (v != null) qrOpen = v === '1'; } catch {}
+  const setQr = (v) => { qrOpen = v; try { localStorage.setItem(QR_KEY, v ? '1' : '0'); } catch {} if (s) render(); };
   const r = (p = '') => fb.ref(fb.db, `wallRooms/${rid}${p}`);
   const fail = (e) => toast(authErrorText(e));
   const setMeta = (o) => fb.update(r('/meta'), o).catch(fail);
@@ -275,12 +293,13 @@ function enterRoom(fb, rid, { owner, user = null }) {
     const url = joinUrl(rid);
     const n = visiblePosts(s).length;
     return `
-      <div class="join-strip" data-qr title="點一下放大 QR code">
+      ${qrOpen ? '' : `<div class="join-strip" data-qr-open role="button" tabindex="0" title="點一下放大 QR code">
         <span class="js-qr">${qrImg(url)}</span>
         <span class="js-text"><span class="js-label">手機掃描或輸入網址加入</span>
           <span class="js-url">${esc(url.replace(/^https?:\/\//, ''))}</span></span>
         <span class="js-code"><small>教室碼</small>${rid}</span>
-      </div>
+        <span class="js-open">⤢ 放大</span>
+      </div>`}
       <div class="prompt-line">
         <span class="kind-tag">${KIND_ICON[m.kind]} ${KINDS[m.kind]}</span>
         <h1 class="prompt">${m.prompt ? esc(m.prompt) : '<span class="muted">（老師還沒出題）</span>'}</h1>
@@ -293,21 +312,22 @@ function enterRoom(fb, rid, { owner, user = null }) {
     patch($('#stHead'), headHTML());
     if (patch(stBody, stageHTML(s, { owner }))) relayout();
     patch($('#focusLayer'), focusHTML(s, { owner }));
-    if (qrBig) patch(qrModal(), `<div class="qrbox big"><div class="qr">${qrImg(joinUrl(rid))}</div><div class="code">${rid}</div>
-      <p class="url">${esc(joinUrl(rid))}</p><button class="btn btn-yellow" data-qr-close>關閉</button></div>`);
+    const qp = $('#qrPanel');
+    qp.hidden = !qrOpen;
+    if (qrOpen) patch(qp, `
+      <div class="qp-title">手機掃描加入</div>
+      <div class="qp-img">${qrImg(joinUrl(rid))}</div>
+      <div class="qp-code"><small>教室碼</small>${rid}</div>
+      <div class="qp-url">${esc(joinUrl(rid).replace(/^https?:\/\//, ''))}</div>
+      <button class="btn sm qp-fold" data-qr-fold>收合 QR code ▸</button>`);
     if (owner) renderControls();
   }
-  function qrModal() {
-    let m = $('#qrModal');
-    if (!m) {
-      m = document.createElement('div'); m.id = 'qrModal'; m.className = 'modal';
-      m.onclick = (e) => { if (e.target === m || e.target.closest('[data-qr-close]')) { qrBig = false; m.remove(); } };
-      document.body.appendChild(m);
-    }
-    return m;
-  }
   main.addEventListener('click', (e) => {
-    if (e.target.closest('[data-qr]')) { qrBig = true; render(); }
+    if (e.target.closest('[data-qr-open]')) setQr(true);
+    else if (e.target.closest('[data-qr-fold]')) setQr(false);
+  });
+  main.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-qr-open]')) { e.preventDefault(); setQr(true); }
   });
 
   /* ── 教師控制區 ── */
@@ -316,6 +336,7 @@ function enterRoom(fb, rid, { owner, user = null }) {
     const kind = draftKind || m.kind;
     patch($('#cQ'), `
       <h3>第 ${esc(s.round)} 題</h3>
+      <details class="preset-fold" ${draftPrompt == null ? '' : 'open'}><summary>📋 常用題目</summary>${presetsHTML('dark')}</details>
       <textarea id="qPrompt" data-keep-focus="prompt" maxlength="${PROMPT_MAX}" rows="3" placeholder="輸入題目，例如：這課你上記得的一句台語是？">${esc(draftPrompt ?? m.prompt)}</textarea>
       <div class="kind-seg">${Object.entries(KINDS).map(([k, t]) => `
         <button class="kbtn${kind === k ? ' on' : ''}" data-kind="${k}" title="${esc(KIND_HINT[k])}">${KIND_ICON[k]} ${t}</button>`).join('')}</div>
@@ -369,6 +390,14 @@ function enterRoom(fb, rid, { owner, user = null }) {
 
   const side = $('#side');
   side.addEventListener('click', (e) => {
+    const pb = e.target.closest('[data-preset]');
+    if (pb) {
+      const pr = PRESETS[pb.dataset.preset];
+      draftPrompt = pr.prompt; draftKind = pr.kind;
+      renderControls();
+      toast('已帶入題目，按「＋ 下一題」開始，或「💾 修改本題」取代目前題目', 3500);
+      return;
+    }
     const k = e.target.closest('[data-kind]');
     if (k) { draftKind = k.dataset.kind; renderControls(); }
   });

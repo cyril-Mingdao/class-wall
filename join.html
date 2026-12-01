@@ -16,7 +16,7 @@
 <title>學生模式</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23FFD400'/><text x='50' y='72' font-size='64' text-anchor='middle'>💬</text></svg>">
 <link rel="stylesheet" href="fonts/tauhu.css">
-<link rel="stylesheet" href="assets/app.css?v=2">
+<link rel="stylesheet" href="assets/app.css?v=3">
 </head>
 <body class="stu">
 <header class="topbar">
@@ -31,7 +31,8 @@
 import {
   bootFirebase, authErrorText, watchRoom, normalizeRoom, DEPARTMENTS, OTHER_CLASS, KINDS, KIND_ICON, KIND_HINT, TEXT_MAX,
   visiblePosts, sortPosts, playerLabel, cleanText, digits, newPostId, esc, $, toast, ask, patch, hhmm,
-} from './assets/core.js?v=2';
+} from './assets/core.js?v=3';
+import { FEELINGS, FEEL_INDEX } from './assets/feel.js?v=3';
 
 const main = $('#main');
 const params = new URL(location.href).searchParams;
@@ -93,6 +94,8 @@ async function start() {
   let draft = lsGet(`wall.draft.${rid}`) || '';
   let sending = false;
   let hadMe = false;
+  let feelSide = 'pos';       // 情緒題：目前看正面或負面
+  const feelSel = new Set();  // 情緒題：已點選、還沒送出的詞
 
   watchRoom(fb, rid, (next) => {
     if (!next) {
@@ -105,7 +108,7 @@ async function start() {
     s.me = s.players[uid];
     if (hadMe && !s.me && !s.kicked[uid]) toast('老師已將你移出名單，確認資料後按加入即可重新加入', 5000);
     hadMe = !!s.me;
-    if (prevRound && prevRound !== s.round) { toast(`老師換到第 ${s.round} 題`); }
+    if (prevRound && prevRound !== s.round) { toast(`老師換到第 ${s.round} 題`); feelSel.clear(); }
     $('#roomTag').hidden = false;
     $('#roomTag').textContent = `${s.meta.className || ''}・${rid}`;
     render();
@@ -174,6 +177,7 @@ async function start() {
   const myPosts = () => s.posts.filter((p) => p.uid === uid).sort((a, b) => b.at - a.at);
   function wallView() {
     const m = s.meta;
+    if (m.kind === 'feel') return feelView();
     const mine = myPosts();
     const left = Math.max(0, Number(m.maxPer || 3) - mine.length);
     const open = m.state === 'open';
@@ -202,6 +206,47 @@ async function start() {
             ${m.kind === 'qa' ? `<span>👍 ${p.likes}</span>` : ''}
             <button class="btn sm danger" data-del="${p.pid}">刪除</button></div></li>`).join('')}</ul></section>` : ''}
       ${othersHTML()}`;
+  }
+  /* ── 情緒題：正面／負面分頁 → 小類標題 → 情緒詞按鈕（漢字＋臺羅＋華語），底部固定送出列 ── */
+  function feelView() {
+    const m = s.meta;
+    const mine = myPosts();
+    const sent = new Set(mine.map((p) => p.text));
+    const left = Math.max(0, Number(m.maxPer || 3) - mine.length);
+    const open = m.state === 'open';
+    for (const w of [...feelSel]) if (sent.has(w)) feelSel.delete(w);
+    const room = left - feelSel.size;
+    const side = FEELINGS[feelSide];
+    const why = !open ? '老師暫停輸入中' : left <= 0 ? `已選滿 ${m.maxPer} 個` : `最多再選 ${left} 個`;
+    return `
+      <section class="q-card">
+        <div class="q-kind">💗 情緒・第 ${esc(s.round)} 題</div>
+        <h2 class="q-prompt">${m.prompt ? esc(m.prompt) : '<span class="muted">等老師出題…</span>'}</h2>
+        <p class="q-hint">點選符合你感受的情緒詞，可以正面、負面混著選（最多 ${esc(m.maxPer)} 個）${m.moderate ? '・老師審核後才會投影' : ''}</p>
+      </section>
+      <div class="feel-tabs" role="tablist">${Object.entries(FEELINGS).map(([k, f]) => {
+        const n = [...feelSel, ...sent].filter((w) => (FEEL_INDEX.get(w) || {}).side === k).length;
+        return `<button role="tab" class="ftab ${k}${feelSide === k ? ' on' : ''}" aria-selected="${feelSide === k}" data-fside="${k}">${f.icon} ${f.label}${n ? `<b>${n}</b>` : ''}</button>`;
+      }).join('')}</div>
+      <div class="feel-groups ${feelSide}">${side.groups.map((g) => `
+        <section class="fgroup">
+          <h3 class="fg-head">${esc(g.name)}<small>${esc(g.zh)}</small><span class="fg-note">強 → 弱</span></h3>
+          <div class="fchips">${g.words.map(([h, tl, zh]) => {
+            const done = sent.has(h), on = feelSel.has(h);
+            const dis = done || !open || (!on && room <= 0);
+            return `<button class="fchip${on ? ' on' : ''}${done ? ' done' : ''}" data-feel="${esc(h)}" ${dis ? 'disabled' : ''} aria-pressed="${on || done}">
+              <b>${esc(h)}</b><span class="tl">${esc(tl)}</span><span class="zh">${done ? '✓ 已送出' : esc(zh)}</span></button>`;
+          }).join('')}</div>
+        </section>`).join('')}</div>
+      <div class="feel-send">
+        <span class="fs-info">${feelSel.size ? `已選：<b>${[...feelSel].map(esc).join('、')}</b>` : esc(why)}</span>
+        <button class="btn btn-yellow" data-feel-send ${feelSel.size && open ? '' : 'disabled'}>送出 ➤</button>
+      </div>
+      ${mine.length ? `<section class="mine"><h3>我送出的（${mine.length}）</h3><ul class="mylist">${mine.map((p) => {
+        const f = FEEL_INDEX.get(p.text) || {};
+        return `<li><div class="my-text">${esc(p.text)} <small class="muted">${esc(f.tl || '')}</small></div>
+          <div class="my-foot"><span class="muted">${hhmm(p.at)}</span>${statusTag(p)}<button class="btn sm danger" data-del="${p.pid}">刪除</button></div></li>`;
+      }).join('')}</ul></section>` : ''}`;
   }
   function statusTag(p) {
     if (p.hide) return '<span class="tag off">未投影</span>';
@@ -269,6 +314,30 @@ async function start() {
     main._html = null; render();
   });
   main.addEventListener('click', async (e) => {
+    const ft = e.target.closest('[data-fside]');
+    if (ft) { feelSide = ft.dataset.fside; main._html = null; render(); return; }
+    const fc = e.target.closest('[data-feel]');
+    if (fc && !fc.disabled) {
+      const w = fc.dataset.feel;
+      if (feelSel.has(w)) feelSel.delete(w); else feelSel.add(w);
+      main._html = null; render();
+      return;
+    }
+    if (e.target.closest('[data-feel-send]')) {
+      if (sending || !feelSel.size) return;
+      const m = s.meta;
+      if (m.state !== 'open') { toast('老師暫停輸入中'); return; }
+      const words = [...feelSel].slice(0, Math.max(0, Number(m.maxPer || 3) - myPosts().length));
+      sending = true;
+      try {
+        for (const w of words) await fb.set(r(`/posts/${s.round}/${newPostId(uid)}`), { uid, text: w, at: Date.now() });
+        feelSel.clear();
+        toast(m.moderate ? '已送出，等老師審核' : '已送出 ✓');
+      } catch (err) { fail(err); }
+      sending = false;
+      main._html = null; render();
+      return;
+    }
     const d = e.target.closest('[data-del]');
     if (d) {
       if (!await ask({ title: '刪除這則？', message: '刪除後投影上也會消失。', ok: '刪除', danger: true })) return;

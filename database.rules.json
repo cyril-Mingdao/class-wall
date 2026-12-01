@@ -63,7 +63,7 @@
             ".validate": "newData.isString() && newData.val().length <= 200"
           },
           "kind": {
-            ".validate": "newData.isString() && newData.val().matches(/^(wall|cloud|qa)$/)"
+            ".validate": "newData.isString() && newData.val().matches(/^(wall|cloud|qa|feel)$/)"
           },
           "state": {
             ".validate": "newData.isString() && newData.val().matches(/^(open|closed)$/)"
@@ -95,7 +95,7 @@
               ".validate": "newData.isString() && newData.val().length <= 200"
             },
             "kind": {
-              ".validate": "newData.isString() && newData.val().matches(/^(wall|cloud|qa)$/)"
+              ".validate": "newData.isString() && newData.val().matches(/^(wall|cloud|qa|feel)$/)"
             },
             "at": {
               ".validate": "newData.isNumber()"
