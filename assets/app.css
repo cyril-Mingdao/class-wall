@@ -132,13 +132,13 @@ body.fit #main { padding: 10px 14px 14px; max-width: none; width: 100%; margin: 
 .veil-bar { background: #3a2a00; border: 2px dashed var(--yellow); color: var(--yellow); border-radius: 10px; padding: 6px 12px; margin-bottom: 10px; font-weight: 700; }
 
 /* 便利貼牆 */
-.notes { columns: calc(300px * var(--fs)) auto; column-gap: 14px; padding: 2px; }
-.note { break-inside: avoid; margin: 0 0 14px; border-radius: 12px; padding: 14px 16px 10px; position: relative; animation: fadein .35s ease both; }
-.note.n0 { background: var(--yellow); color: var(--black); }
-.note.n1 { background: var(--white); color: var(--black); }
-.note.n2 { background: var(--grey-d); color: var(--white); border: 2px solid var(--yellow); }
-.note.n3 { background: var(--grey-l); color: var(--black); border-left: 10px solid var(--yellow); }
-.note.pin { box-shadow: 0 0 0 4px var(--yellow), 0 0 0 7px var(--black), 0 0 0 9px var(--yellow); }
+.stks { columns: calc(300px * var(--fs)) auto; column-gap: 14px; padding: 2px; }
+.stk { break-inside: avoid; margin: 0 0 14px; border-radius: 12px; padding: 14px 16px 10px; position: relative; animation: fadein .35s ease both; }
+.stk.n0 { background: var(--yellow); color: var(--black); }
+.stk.n1 { background: var(--white); color: var(--black); }
+.stk.n2 { background: var(--grey-d); color: var(--white); border: 2px solid var(--yellow); }
+.stk.n3 { background: var(--grey-l); color: var(--black); border-left: 10px solid var(--yellow); }
+.stk.pin { box-shadow: 0 0 0 4px var(--yellow), 0 0 0 7px var(--black), 0 0 0 9px var(--yellow); }
 .pin-tag { position: absolute; top: -10px; right: -6px; font-size: 1.4rem; }
 .n-text { font-size: calc(1.45rem * var(--fs)); font-weight: 700; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .n-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 8px; min-height: 1.6em; }
@@ -147,13 +147,13 @@ body.fit #main { padding: 10px 14px 14px; max-width: none; width: 100%; margin: 
 
 /* 貼文管理鈕（教師模式）：滑鼠裝置移上才出現 */
 .p-acts { display: inline-flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
-.note .p-acts .btn, .qa .p-acts .btn { border-color: currentColor; color: inherit; background: rgba(255,255,255,.55); padding: 1px 6px; }
-.note.n2 .p-acts .btn { background: rgba(0,0,0,.4); }
+.stk .p-acts .btn, .qa .p-acts .btn { border-color: currentColor; color: inherit; background: rgba(255,255,255,.55); padding: 1px 6px; }
+.stk.n2 .p-acts .btn { background: rgba(0,0,0,.4); }
 .p-acts .btn.danger { color: var(--red); border-color: var(--red); }
 .p-acts .btn.on { background: var(--black); color: var(--yellow); border-color: var(--black); }
 @media (hover: hover) {
-  .note .p-acts:not(.always), .qa .p-acts:not(.always) { opacity: 0; transition: opacity .15s; }
-  .note:hover .p-acts, .qa li:hover .p-acts, .p-acts:focus-within { opacity: 1; }
+  .stk .p-acts:not(.always), .qa .p-acts:not(.always) { opacity: 0; transition: opacity .15s; }
+  .stk:hover .p-acts, .qa li:hover .p-acts, .p-acts:focus-within { opacity: 1; }
 }
 
 /* 文字雲 */
