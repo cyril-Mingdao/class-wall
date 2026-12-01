@@ -17,7 +17,7 @@
 <title>課堂互動牆・投影</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23FFD400'/><text x='50' y='72' font-size='64' text-anchor='middle'>💬</text></svg>">
 <link rel="stylesheet" href="fonts/tauhu.css">
-<link rel="stylesheet" href="assets/app.css?v=3">
+<link rel="stylesheet" href="assets/app.css?v=4">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
@@ -39,9 +39,9 @@ import {
   bootFirebase, isTeacherUser, teacherName, mountAccountMenu, googleSignIn, authErrorText, watchRoom, newRoomId, normalizeRoom,
   DEFAULT_META, KINDS, KIND_ICON, KIND_HINT, PROMPT_MAX, visiblePosts, pendingPosts, playerLabel, seatOf, cleanClassName, cleanText,
   esc, $, toast, ask, patch, qrImg, rocDate, hhmm,
-} from './assets/core.js?v=3';
-import { stageHTML, pendingHTML, focusHTML, layoutCloud } from './assets/wall.js?v=3';
-import { PRESETS } from './assets/feel.js?v=3';
+} from './assets/core.js?v=4';
+import { stageHTML, pendingHTML, focusHTML, layoutCloud } from './assets/wall.js?v=4';
+import { PRESETS } from './assets/feel.js?v=4';
 const presetsHTML = (cls = '') => `<div class="presets ${cls}">${PRESETS.map((p, i) => `<button type="button" class="preset" data-preset="${i}" title="題型：${KINDS[p.kind]}"><span>${KIND_ICON[p.kind]}</span>${esc(p.prompt)}</button>`).join('')}</div>`;
 
 const main = $('#main');
