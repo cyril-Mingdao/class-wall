@@ -1,0 +1,522 @@
+<!doctype html>
+<!--
+  【著作權聲明】
+  課堂互動牆（投影頁）— 學生用手機輸入文字，即時投影成便利貼牆、文字雲或提問排行；
+  教師登入後可出題、開關輸入、審核／置頂／放大／隱藏貼文；?view=public 為不含教師控制的監看分頁。
+  Copyright © 2026 詹宗龍（臺中明道中學）. All rights reserved.
+  本網頁之程式碼、版面與教案設計著作權屬詹宗龍所有，僅供非營利之教育教學使用。
+  未經著作權人書面授權，不得重製、改作、散布或修改本網頁之全部或一部分。
+  罕用漢字補字字型：豆腐烏 Tauhu Oo 20.05 子集（https://tauhu.tw/ ，SIL Open Font License 1.1，見 fonts/OFL.txt）。
+-->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="詹宗龍（臺中明道中學）">
+<meta name="copyright" content="© 2026 詹宗龍（臺中明道中學）。保留一切權利。">
+<title>課堂互動牆・投影</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23FFD400'/><text x='50' y='72' font-size='64' text-anchor='middle'>💬</text></svg>">
+<link rel="stylesheet" href="fonts/tauhu.css">
+<link rel="stylesheet" href="assets/app.css?v=1">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <span class="title">課堂互動牆</span>
+  <span id="roomTag" class="badge st-open" hidden></span>
+  <button class="btn sm" id="bBack" hidden>← 教室清單</button>
+  <span class="spacer"></span>
+  <span class="fs-ctl" id="fsCtl" hidden><button class="btn sm" data-fs="-1" title="字縮小">A−</button><button class="btn sm" data-fs="1" title="字放大">A＋</button></span>
+  <button class="btn sm" id="bWatch" hidden title="另開不含教師控制的公開畫面">👁 監看分頁</button>
+  <button class="btn sm" id="bFull">⛶ 全螢幕</button>
+  <span class="who" id="who"></span>
+</header>
+<main class="wrap-page" id="main"><p class="muted center">載入中…</p></main>
+<div id="focusLayer"></div>
+<footer class="site-footer"><span class="copy">© 2026 詹宗龍（臺中明道中學）</span></footer>
+<script type="module">
+import {
+  bootFirebase, isTeacherUser, teacherName, mountAccountMenu, googleSignIn, authErrorText, watchRoom, newRoomId, normalizeRoom,
+  DEFAULT_META, KINDS, KIND_ICON, KIND_HINT, PROMPT_MAX, visiblePosts, pendingPosts, playerLabel, seatOf, cleanClassName, cleanText,
+  esc, $, toast, ask, patch, qrImg, rocDate, hhmm,
+} from './assets/core.js?v=1';
+import { stageHTML, pendingHTML, focusHTML, layoutCloud } from './assets/wall.js?v=1';
+
+const main = $('#main');
+const base = new URL('./', location.href).href;
+const joinUrl = (rid) => `${base}join.html?room=${rid}`;
+// ?view=public：監看分頁。老師已登入也強制顯示公開投影（同一瀏覽器的新分頁共用登入狀態）
+const watch = new URL(location.href).searchParams.get('view') === 'public';
+const roomUrl = (rid, w = watch) => `?room=${rid}${w ? '&view=public' : ''}`;
+const listUrl = watch ? `${base}?view=public` : base;
+const DAY = 24 * 3600 * 1000;
+
+/* ── 頂列 ── */
+$('#bFull').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+$('#bBack').onclick = () => { location.href = listUrl; };
+// 投影字級（每台電腦各自記憶）
+let fs = 1;
+try { fs = Number(localStorage.getItem('wall.fs')) || 1; } catch {}
+const applyFs = () => { document.documentElement.style.setProperty('--fs', fs); try { localStorage.setItem('wall.fs', fs); } catch {} relayout(); };
+$('#fsCtl').onclick = (e) => {
+  const b = e.target.closest('[data-fs]');
+  if (!b) return;
+  fs = Math.min(2.2, Math.max(0.6, Math.round((fs + Number(b.dataset.fs) * 0.1) * 10) / 10));
+  applyFs();
+};
+let relayout = () => {};
+applyFs();
+
+const boot = await bootFirebase(main);
+if (boot) start(boot);
+
+/* 進入點：教師帳號 → 教師模式；未登入（或非教師）→ 公開投影，不用登入就能選教室觀看 */
+async function start({ fb, user }) {
+  const rid = normalizeRoom(new URL(location.href).searchParams.get('room'));
+  if (watch && user) {
+    const back = rid ? `${base}?room=${rid}` : base;
+    $('#who').innerHTML = `<a class="btn sm btn-yellow" style="text-decoration:none" href="${esc(back)}">教師模式</a>`;
+    if (rid) return enterRoom(fb, rid, { owner: false });
+    return publicList(fb);
+  }
+  if (isTeacherUser(user)) {
+    document.title = `教師模式．${teacherName(user)}`;
+    mountAccountMenu(fb, user);
+    if (rid) {
+      const meta = (await fb.get(fb.ref(fb.db, `wallRooms/${rid}/meta`))).val();
+      if (meta) return enterRoom(fb, rid, { owner: meta.ownerUid === user.uid, user });
+      toast(`教室 ${rid} 不存在或已關閉`);
+      history.replaceState(null, '', location.pathname);
+    }
+    return picker(fb, user);
+  }
+  const noPerm = !!user && !user.isAnonymous;
+  if (noPerm) mountAccountMenu(fb, user);
+  else {
+    $('#who').innerHTML = '<button class="btn sm btn-yellow" id="bLogin">教師登入</button>';
+    $('#bLogin').onclick = () => login();
+  }
+  if (!user) {
+    try { user = (await fb.signInAnonymously(fb.auth)).user; } catch (e) {
+      main.innerHTML = `<div class="card narrow center"><h2>無法連線</h2><p>${esc(authErrorText(e))}</p></div>`;
+      return;
+    }
+  }
+  if (rid) return enterRoom(fb, rid, { owner: false });
+  publicList(fb, noPerm ? user : null);
+}
+
+async function login() {
+  try {
+    const u = await googleSignIn();
+    if (!isTeacherUser(u)) toast('您無權限建立教室或請切換帳號', 4000);
+    setTimeout(() => location.reload(), isTeacherUser(u) ? 0 : 1200);
+  } catch (e) { if (e.code !== 'auth/popup-closed-by-user') toast(authErrorText(e)); }
+}
+
+/** 公開教室清單：即時更新，點選後投影該教室。 */
+function publicList(fb, noPermUser = null) {
+  main.innerHTML = '<p class="muted center">讀取教室清單…</p>';
+  const off = fb.onValue(fb.ref(fb.db, 'wallLive'), (snap) => {
+    const rooms = Object.entries(snap.val() || {}).map(([rid, r]) => ({ rid, ...r }))
+      .filter((r) => (r.createdAt || 0) > Date.now() - DAY).sort((a, b) => b.createdAt - a.createdAt);
+    patch(main, `
+      <div class="rooms-page">
+        <h2>進行中的互動牆</h2>
+        ${noPermUser ? `<div class="noperm" role="alert"><b>您無權限建立教室或請切換帳號</b>
+          <span>目前登入：${esc(noPermUser.email || '')}。只有授權的教師帳號能建立教室；你仍可選下方教室觀看。</span>
+          <button class="btn sm btn-yellow" data-acct-switch>⇄ 切換帳號</button></div>` : ''}
+        <p class="muted">選擇要投影的教室。學生請掃描投影上的 QR code 加入；老師請按右上角「教師登入」建立教室。</p>
+        ${rooms.length ? `<div class="room-grid">${rooms.map((r) => `
+          <button class="room-card" data-rid="${esc(r.rid)}">
+            <span class="rc-code">${esc(r.rid)}</span>
+            <span class="rc-class">${esc(r.className || '（未命名班級）')}</span>
+            <span class="rc-prompt">${esc(r.prompt || '（尚未出題）')}</span>
+            <span class="rc-owner">${esc(r.ownerName || '老師')}・${r.n || 0} 人・${hhmm(r.createdAt)} 開始</span>
+          </button>`).join('')}</div>`
+          : '<div class="card center"><h3>目前沒有進行中的互動牆</h3><p>老師建立教室後會自動出現在這裡。</p></div>'}
+      </div>`);
+  });
+  main.onclick = (e) => {
+    if (e.target.closest('[data-acct-switch]')) return login();
+    const c = e.target.closest('.room-card');
+    if (!c) return;
+    off(); main.onclick = null; main._html = null;
+    history.pushState(null, '', roomUrl(c.dataset.rid));
+    enterRoom(fb, c.dataset.rid, { owner: false });
+  };
+  window.onpopstate = () => location.reload();
+}
+
+/* ── 教師首頁：建立教室／繼續 24 小時內的教室 ── */
+async function picker(fb, user) {
+  $('#bWatch').hidden = false;
+  $('#bWatch').onclick = () => window.open(`${base}?view=public`, '_blank');
+  const snap = await fb.get(fb.ref(fb.db, `wallOwners/${user.uid}`));
+  let rooms = Object.entries(snap.val() || {}).map(([rid, createdAt]) => ({ rid, createdAt }));
+  // 超過 24 小時的舊教室順手清掉（學生姓名與輸入內容不留存）
+  for (const r of rooms.filter((x) => Date.now() - x.createdAt > DAY)) {
+    await fb.remove(fb.ref(fb.db, `wallLive/${r.rid}`)).catch(() => {});
+    await fb.remove(fb.ref(fb.db, `wallRooms/${r.rid}`)).catch(() => {});
+    await fb.remove(fb.ref(fb.db, `wallOwners/${user.uid}/${r.rid}`)).catch(() => {});
+  }
+  rooms = rooms.filter((x) => Date.now() - x.createdAt <= DAY).sort((a, b) => b.createdAt - a.createdAt);
+  main.innerHTML = `
+    <div class="card narrow">
+      <h2>開一面互動牆</h2>
+      <form id="fNew" class="new-room">
+        <label>班級名稱<input id="cName" maxlength="20" required placeholder="例如 KJ21、高一3" autocomplete="off"></label>
+        <label>第一題（可稍後再填）<textarea id="cPrompt" maxlength="${PROMPT_MAX}" rows="2" placeholder="例如：用一句台語講你今仔日的心情"></textarea></label>
+        <div class="kind-seg" role="radiogroup" aria-label="題型">${Object.entries(KINDS).map(([k, t], i) => `
+          <label class="kopt"><input type="radio" name="kind" value="${k}" ${i ? '' : 'checked'}><span>${KIND_ICON[k]} ${t}</span></label>`).join('')}</div>
+        <button class="btn btn-yellow big" id="bNew" style="width:100%">＋ 建立教室</button>
+      </form>
+      <p class="note">建立後這個畫面就是教師模式（含控制區）；要投影給學生看，可按上方「👁 監看分頁」另開不含控制的畫面。</p>
+      ${rooms.length ? `<h3 style="margin-top:18px">繼續之前的教室（24 小時內）</h3>
+        <ul class="plist">${rooms.map((r) => `<li><span class="who">${r.rid}<small>${new Date(r.createdAt).toLocaleString('zh-TW')}</small></span>
+          <button class="btn sm" data-rid="${r.rid}">繼續</button></li>`).join('')}</ul>` : ''}
+    </div>`;
+  $('#fNew').onsubmit = async (e) => {
+    e.preventDefault();
+    const className = cleanClassName($('#cName').value);
+    if (!className) { toast('請輸入班級名稱'); $('#cName').focus(); return; }
+    $('#bNew').disabled = true;
+    try {
+      const prompt = cleanText($('#cPrompt').value, PROMPT_MAX);
+      const kind = (main.querySelector('input[name=kind]:checked') || {}).value || 'wall';
+      enterRoom(fb, await createRoom(fb, user, className, prompt, kind), { owner: true, user });
+    } catch (err) { toast(authErrorText(err)); $('#bNew').disabled = false; }
+  };
+  main.querySelectorAll('[data-rid]').forEach((b) => { b.onclick = () => enterRoom(fb, b.dataset.rid, { owner: true, user }); });
+}
+
+async function createRoom(fb, user, className, prompt, kind) {
+  const ownerName = teacherName(user);
+  for (let i = 0; i < 5; i++) {
+    const rid = newRoomId();
+    if ((await fb.get(fb.ref(fb.db, `wallRooms/${rid}/meta`))).exists()) continue;
+    await fb.set(fb.ref(fb.db, `wallRooms/${rid}/meta`), { ...DEFAULT_META, prompt, kind, ownerUid: user.uid, ownerName, className, createdAt: fb.serverTimestamp() });
+    await fb.set(fb.ref(fb.db, `wallRooms/${rid}/qs/1`), { prompt, kind, at: Date.now() });
+    await fb.set(fb.ref(fb.db, `wallOwners/${user.uid}/${rid}`), Date.now());
+    await fb.set(fb.ref(fb.db, `wallLive/${rid}`), { ownerUid: user.uid, ownerName, className, prompt, createdAt: Date.now(), n: 0 });
+    return rid;
+  }
+  throw new Error('教室碼重複太多次，請再試一次');
+}
+
+/* ══ 教室畫面：投影舞台（＋教師控制區） ══════════════════════════════ */
+function enterRoom(fb, rid, { owner, user = null }) {
+  history.replaceState(null, '', roomUrl(rid));
+  document.body.classList.add('fit');
+  $('#roomTag').hidden = false; $('#roomTag').textContent = rid;
+  $('#bBack').hidden = owner;
+  $('#fsCtl').hidden = false;
+  $('#bWatch').hidden = !owner;
+  if (owner) $('#bWatch').onclick = () => window.open(`${base}${roomUrl(rid, true)}`, '_blank');
+
+  main.innerHTML = `
+    <div class="room${owner ? ' owner' : ''}">
+      <section class="stage">
+        <div class="stage-head" id="stHead"></div>
+        <div class="stage-body" id="stBody"></div>
+      </section>
+      ${owner ? `<aside class="side" id="side">
+        <div class="panel" id="cQ"></div>
+        <div class="panel" id="cState"></div>
+        <div class="panel" id="cPend" hidden></div>
+        <div class="panel" id="cHist"></div>
+        <div class="panel" id="cPlayers"></div>
+        <div class="panel" id="cTools"></div>
+      </aside>` : ''}
+    </div>`;
+  const stBody = $('#stBody');
+  relayout = () => layoutCloud(stBody);
+  if ('ResizeObserver' in window) new ResizeObserver(() => relayout()).observe(stBody);
+
+  let s = null;
+  let draftKind = null;     // 教師正在編輯的題型（還沒按儲存前只存在本頁）
+  let draftPrompt = null;   // 教師正在打的題目（重繪時保留，不會被蓋掉）
+  let showPlayers = false;
+  let qrBig = false;
+  const r = (p = '') => fb.ref(fb.db, `wallRooms/${rid}${p}`);
+  const fail = (e) => toast(authErrorText(e));
+  const setMeta = (o) => fb.update(r('/meta'), o).catch(fail);
+
+  watchRoom(fb, rid, (next) => {
+    if (!next) {
+      s = null;
+      main.innerHTML = `<div class="card narrow center"><h2>教室已關閉</h2><a class="btn btn-yellow" href="${listUrl}">回教室清單</a></div>`;
+      $('#focusLayer').innerHTML = '';
+      return;
+    }
+    if (s && s.round !== next.round) { draftKind = null; draftPrompt = null; }
+    s = next;
+    if (owner) $('#roomTag').textContent = `${s.meta.className}・${rid}`;
+    else $('#roomTag').textContent = `${s.meta.className || ''}・${rid}`;
+    render();
+    if (owner) syncLive();
+  });
+
+  /** 公開教室清單摘要（教師端維護）。 */
+  let liveSig = '';
+  function syncLive() {
+    const n = Object.keys(s.players).length;
+    const sig = `${n}|${s.meta.prompt}|${s.meta.className}`;
+    if (sig === liveSig) return;
+    liveSig = sig;
+    fb.update(fb.ref(fb.db, `wallLive/${rid}`), {
+      ownerUid: s.meta.ownerUid, ownerName: s.meta.ownerName || '老師', className: s.meta.className || '',
+      prompt: String(s.meta.prompt || '').slice(0, PROMPT_MAX), createdAt: s.meta.createdAt || Date.now(), n,
+    }).catch(() => {});
+  }
+
+  function headHTML() {
+    const m = s.meta;
+    const url = joinUrl(rid);
+    const n = visiblePosts(s).length;
+    return `
+      <div class="join-strip" data-qr title="點一下放大 QR code">
+        <span class="js-qr">${qrImg(url)}</span>
+        <span class="js-text"><span class="js-label">手機掃描或輸入網址加入</span>
+          <span class="js-url">${esc(url.replace(/^https?:\/\//, ''))}</span></span>
+        <span class="js-code"><small>教室碼</small>${rid}</span>
+      </div>
+      <div class="prompt-line">
+        <span class="kind-tag">${KIND_ICON[m.kind]} ${KINDS[m.kind]}</span>
+        <h1 class="prompt">${m.prompt ? esc(m.prompt) : '<span class="muted">（老師還沒出題）</span>'}</h1>
+        <span class="pl-meta"><span class="badge ${m.state === 'open' ? 'st-open' : 'st-locked'}">${m.state === 'open' ? '輸入中' : '暫停輸入'}</span>
+          <b class="cnt">${n}</b> 則</span>
+      </div>`;
+  }
+
+  function render() {
+    patch($('#stHead'), headHTML());
+    if (patch(stBody, stageHTML(s, { owner }))) relayout();
+    patch($('#focusLayer'), focusHTML(s, { owner }));
+    if (qrBig) patch(qrModal(), `<div class="qrbox big"><div class="qr">${qrImg(joinUrl(rid))}</div><div class="code">${rid}</div>
+      <p class="url">${esc(joinUrl(rid))}</p><button class="btn btn-yellow" data-qr-close>關閉</button></div>`);
+    if (owner) renderControls();
+  }
+  function qrModal() {
+    let m = $('#qrModal');
+    if (!m) {
+      m = document.createElement('div'); m.id = 'qrModal'; m.className = 'modal';
+      m.onclick = (e) => { if (e.target === m || e.target.closest('[data-qr-close]')) { qrBig = false; m.remove(); } };
+      document.body.appendChild(m);
+    }
+    return m;
+  }
+  main.addEventListener('click', (e) => {
+    if (e.target.closest('[data-qr]')) { qrBig = true; render(); }
+  });
+
+  /* ── 教師控制區 ── */
+  function renderControls() {
+    const m = s.meta;
+    const kind = draftKind || m.kind;
+    patch($('#cQ'), `
+      <h3>第 ${esc(s.round)} 題</h3>
+      <textarea id="qPrompt" data-keep-focus="prompt" maxlength="${PROMPT_MAX}" rows="3" placeholder="輸入題目，例如：這課你上記得的一句台語是？">${esc(draftPrompt ?? m.prompt)}</textarea>
+      <div class="kind-seg">${Object.entries(KINDS).map(([k, t]) => `
+        <button class="kbtn${kind === k ? ' on' : ''}" data-kind="${k}" title="${esc(KIND_HINT[k])}">${KIND_ICON[k]} ${t}</button>`).join('')}</div>
+      <div class="row">
+        <button class="btn" data-act="saveQ" style="flex:1">💾 修改本題</button>
+        <button class="btn btn-yellow" data-act="newQ" style="flex:1">＋ 下一題</button>
+      </div>
+      <p class="note">「修改本題」保留學生已輸入的內容；「下一題」開新的一題（舊題可在下方切回）。</p>`);
+    patch($('#cState'), `
+      <div class="ctl-grid">
+        <button class="btn big ${m.state === 'open' ? '' : 'btn-yellow'}" data-act="toggleOpen">${m.state === 'open' ? '⏸ 暫停輸入' : '▶ 開放輸入'}</button>
+        <button class="btn big ${m.veil ? 'btn-yellow' : ''}" data-act="toggleVeil">${m.veil ? '👁 公開顯示' : '🙈 先不公開'}</button>
+      </div>
+      <label class="chk"><input type="checkbox" data-set="moderate" ${m.moderate ? 'checked' : ''}> 審核後才顯示</label>
+      <label class="chk"><input type="checkbox" data-set="anon" ${m.anon ? 'checked' : ''}> 投影不顯示姓名（匿名）</label>
+      <label class="chk">每人每題最多
+        <select data-set="maxPer">${[1, 2, 3, 5, 10, 20].map((n) => `<option value="${n}" ${Number(m.maxPer) === n ? 'selected' : ''}>${n} 則</option>`).join('')}</select></label>`);
+    const pend = $('#cPend');
+    pend.hidden = !m.moderate;
+    patch(pend, pendingHTML(s));
+    const rounds = Object.keys(s.qs).map(Number).filter(Boolean).sort((a, b) => b - a);
+    patch($('#cHist'), `
+      <h3>題目清單</h3>
+      <ul class="hist">${rounds.map((n) => {
+        const q = s.qs[n] || {};
+        const cnt = Object.keys((s.allPosts || {})[n] || {}).length;
+        const cur = String(n) === s.round;
+        return `<li class="${cur ? 'cur' : ''}"><span class="h-n">${n}</span>
+          <span class="h-text">${KIND_ICON[q.kind] || ''} ${esc(q.prompt || '（未命名）')}<small>${cnt} 則</small></span>
+          ${cur ? '<span class="badge st-open">目前</span>' : `<button class="btn sm" data-act="goRound" data-r="${n}">切換</button>`}</li>`;
+      }).join('')}</ul>`);
+    const players = Object.entries(s.players).sort((a, b) => seatOf(a[1]) - seatOf(b[1]) || (a[1].joinedAt || 0) - (b[1].joinedAt || 0));
+    const mine = {};
+    for (const p of s.posts) mine[p.uid] = (mine[p.uid] || 0) + 1;
+    patch($('#cPlayers'), `
+      <div class="row between"><h3>學生 ${players.length} 人<small class="muted">（本題已輸入 ${Object.keys(mine).length} 人）</small></h3>
+        <button class="btn sm" data-act="togglePlayers">${showPlayers ? '收合' : '展開'}</button></div>
+      ${showPlayers ? `<ul class="plist">${players.map(([uid, p]) => `
+        <li class="${s.presence[uid] ? '' : 'offline'}"><span class="who">${esc(playerLabel(p))}<small>${mine[uid] || 0} 則</small></span>
+          <span class="acts"><button class="btn sm danger" data-act="kick" data-uid="${uid}">移除</button></span></li>`).join('') || '<li class="muted">還沒有學生加入</li>'}</ul>
+        ${Object.keys(s.kicked).length ? `<p class="muted">已封鎖 ${Object.keys(s.kicked).length} 支手機　<button class="btn sm" data-act="unkickAll">解除封鎖</button></p>` : ''}` : ''}`);
+    patch($('#cTools'), `
+      <div class="ctl-grid">
+        <button class="btn" data-act="export">⬇ 匯出 CSV</button>
+        <button class="btn danger" data-act="clearRound">🧹 清空本題</button>
+        <button class="btn danger" data-act="close" style="grid-column:1/-1">⏻ 結束並關閉教室</button>
+      </div>`);
+  }
+
+  if (!owner) return;
+
+  const side = $('#side');
+  side.addEventListener('click', (e) => {
+    const k = e.target.closest('[data-kind]');
+    if (k) { draftKind = k.dataset.kind; renderControls(); }
+  });
+  side.addEventListener('input', (e) => { if (e.target.id === 'qPrompt') draftPrompt = e.target.value; });
+  side.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-set]');
+    if (!el) return;
+    const key = el.dataset.set;
+    const v = el.type === 'checkbox' ? el.checked : Number(el.value);
+    if (key === 'moderate' && v) {
+      // 開啟審核時，已經在牆上的貼文直接算通過（不會突然從投影消失），之後的新貼文才要審核
+      const o = { 'meta/moderate': true };
+      for (const [n, posts] of Object.entries(s.allPosts || {})) for (const [pid, p] of Object.entries(posts || {})) if (p && !p.ok && !p.hide) o[`posts/${n}/${pid}/ok`] = true;
+      fb.update(r(), o).catch(fail);
+      return;
+    }
+    setMeta({ [key]: v });
+  });
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b || !s) return;
+    const a = b.dataset.act;
+    const pid = b.dataset.pid;
+    const pr = (x = '') => r(`/posts/${s.round}/${pid}${x}`);
+    const post = pid && s.posts.find((p) => p.pid === pid);
+    switch (a) {
+      case 'saveQ': {
+        const prompt = cleanText($('#qPrompt').value, PROMPT_MAX);
+        const kind = draftKind || s.meta.kind;
+        await fb.update(r(), { 'meta/prompt': prompt, 'meta/kind': kind, [`qs/${s.round}`]: { prompt, kind, at: Date.now() } }).catch(fail);
+        draftKind = null; draftPrompt = null; toast('已修改本題');
+        break;
+      }
+      case 'newQ': {
+        const prompt = cleanText($('#qPrompt').value, PROMPT_MAX);
+        const kind = draftKind || s.meta.kind;
+        const typedNew = prompt !== s.meta.prompt;
+        if (!typedNew && s.posts.length) {
+          const go = await ask({ title: '開下一題？', message: '題目文字跟本題一樣。要先在上方輸入新題目，還是直接開一個同樣題目的新題？', ok: '直接開新題', cancel: '回去輸入' });
+          if (!go) { $('#qPrompt').focus(); return; }
+        }
+        const next = Math.max(Number(s.round) || 1, ...Object.keys(s.qs).map(Number).filter(Boolean)) + 1;
+        await fb.update(r(), {
+          'meta/round': String(next), 'meta/prompt': prompt, 'meta/kind': kind, 'meta/state': 'open', 'meta/focus': '', 'meta/veil': false,
+          [`qs/${next}`]: { prompt, kind, at: Date.now() },
+        }).catch(fail);
+        draftKind = null; draftPrompt = null;
+        break;
+      }
+      case 'goRound': {
+        const q = s.qs[b.dataset.r] || {};
+        await fb.update(r('/meta'), { round: String(b.dataset.r), prompt: q.prompt || '', kind: q.kind || 'wall', focus: '' }).catch(fail);
+        break;
+      }
+      case 'toggleOpen': setMeta({ state: s.meta.state === 'open' ? 'closed' : 'open' }); break;
+      case 'toggleVeil': setMeta({ veil: !s.meta.veil }); break;
+      case 'pin': {
+        const o = { [`posts/${s.round}/${pid}/pin`]: post.pin ? null : true };
+        // 提問的置頂＝「正在回答」，一次只放一題
+        if (s.meta.kind === 'qa' && !post.pin) for (const p of s.posts) if (p.pin && p.pid !== pid) o[`posts/${s.round}/${p.pid}/pin`] = null;
+        fb.update(r(), o).catch(fail);
+        break;
+      }
+      case 'done': fb.update(pr(), { done: post.done ? null : true, pin: null }).catch(fail); break;
+      case 'focus': setMeta({ focus: pid }); break;
+      case 'unfocus': setMeta({ focus: '' }); break;
+      case 'ok': fb.update(pr(), { ok: true }).catch(fail); break;
+      case 'okAll': {
+        const o = {};
+        for (const p of pendingPosts(s)) o[`${p.pid}/ok`] = true;
+        fb.update(r(`/posts/${s.round}`), o).catch(fail);
+        break;
+      }
+      case 'hide': {
+        await fb.update(pr(), { hide: true, pin: null }).catch(fail);
+        if (s.meta.focus === pid) setMeta({ focus: '' });
+        break;
+      }
+      case 'del': {
+        if (!await ask({ title: '刪除這則？', message: `「${post.text.slice(0, 40)}」刪除後無法復原。`, ok: '刪除', danger: true })) return;
+        await fb.update(r(), { [`posts/${s.round}/${pid}`]: null, [`likes/${s.round}/${pid}`]: null }).catch(fail);
+        if (s.meta.focus === pid) setMeta({ focus: '' });
+        break;
+      }
+      case 'togglePlayers': showPlayers = !showPlayers; renderControls(); break;
+      case 'kick': {
+        const uid = b.dataset.uid;
+        const p = s.players[uid];
+        const res = await ask({ title: `移除 ${playerLabel(p)}？`, message: '「移除」後這支手機可重新加入；「封鎖」後無法再加入本教室。已輸入的內容會保留。', ok: '移除', alt: '封鎖', altDanger: true });
+        if (!res) return;
+        const o = { [`players/${uid}`]: null, [`presence/${uid}`]: null };
+        if (res === 'alt') o[`kicked/${uid}`] = true;
+        fb.update(r(), o).catch(fail);
+        break;
+      }
+      case 'unkickAll': {
+        const o = {};
+        for (const uid of Object.keys(s.kicked)) o[`kicked/${uid}`] = null;
+        fb.update(r(), o).catch(fail);
+        break;
+      }
+      case 'export': exportCsv(); break;
+      case 'clearRound': {
+        if (!s.posts.length) return toast('本題還沒有內容');
+        if (!await ask({ title: `清空第 ${s.round} 題？`, message: `${s.posts.length} 則學生輸入會全部刪除，無法復原。需要保留可先「匯出 CSV」。`, ok: '清空', danger: true })) return;
+        fb.update(r(), { [`posts/${s.round}`]: null, [`likes/${s.round}`]: null, 'meta/focus': '' }).catch(fail);
+        break;
+      }
+      case 'close': {
+        if (!await ask({ title: '結束並關閉教室？', message: '所有題目、學生名單與輸入內容都會刪除，無法復原。需要保留請先「匯出 CSV」。', ok: '關閉教室', danger: true })) return;
+        await fb.remove(fb.ref(fb.db, `wallLive/${rid}`)).catch(() => {});
+        await fb.remove(r()).catch(fail);
+        if (user) await fb.remove(fb.ref(fb.db, `wallOwners/${user.uid}/${rid}`)).catch(() => {});
+        location.replace(location.pathname);
+        break;
+      }
+      default:
+    }
+  });
+
+  /** 匯出全部題目的學生輸入（UTF-8 BOM，Excel 直接開不亂碼）。 */
+  function exportCsv() {
+    const cell = (v) => {
+      let t = String(v ?? '');
+      if (/^[=+\-@]/.test(t)) t = `'${t}`;
+      return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const rows = [['題號', '題型', '題目', '時間', '班級', '姓名', '內容', '讚數', '狀態']];
+    const rounds = Object.keys(s.qs).map(Number).filter(Boolean).sort((a, b) => a - b);
+    for (const n of rounds) {
+      const q = s.qs[n] || {};
+      const likes = (s.allLikes || {})[n] || {};
+      const posts = Object.entries((s.allPosts || {})[n] || {}).map(([pid, p]) => ({ pid, ...p })).sort((a, b) => a.at - b.at);
+      for (const p of posts) {
+        const pl = s.players[p.uid] || {};
+        rows.push([n, KINDS[q.kind] || '', q.prompt || '', new Date(p.at).toLocaleString('zh-TW', { hour12: false }), pl.cls || '', pl.name || '（已離開）',
+          p.text, Object.keys(likes[p.pid] || {}).length, p.hide ? '隱藏' : p.done ? '已回答' : p.pin ? '置頂' : '']);
+      }
+    }
+    if (rows.length < 2) return toast('還沒有學生輸入可匯出');
+    const csv = `﻿${rows.map((x) => x.map(cell).join(',')).join('\r\n')}`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `${rocDate()}${s.meta.className || rid}_互動牆.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+}
+</script>
+</body>
+</html>

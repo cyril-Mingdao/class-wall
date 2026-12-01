@@ -1,0 +1,190 @@
+{
+  "rules": {
+    "wallOwners": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'google.com'",
+        "$rid": {
+          ".validate": "newData.isNumber()"
+        }
+      }
+    },
+    "wallLive": {
+      ".read": "auth != null",
+      "$rid": {
+        ".write": "auth != null && (root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid || data.child('ownerUid').val() === auth.uid)",
+        ".validate": "newData.hasChildren(['ownerUid', 'createdAt'])",
+        "ownerUid": {
+          ".validate": "newData.val() === auth.uid"
+        },
+        "ownerName": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "className": {
+          ".validate": "newData.isString() && newData.val().length <= 20"
+        },
+        "prompt": {
+          ".validate": "newData.isString() && newData.val().length <= 200"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "n": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "wallRooms": {
+      "$rid": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid && !newData.exists()",
+        "meta": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && (auth.token.email === 'cyril@ms.mingdao.edu.tw' || auth.token.email === 'peichi.liu@ms.mingdao.edu.tw' || auth.token.email === 'suyu.chang@ms.mingdao.edu.tw' || auth.token.email === 'mike.hsu@ms.mingdao.edu.tw') && (!data.exists() || data.child('ownerUid').val() === auth.uid)",
+          ".validate": "newData.hasChildren(['ownerUid', 'round', 'kind', 'state'])",
+          "ownerUid": {
+            ".validate": "newData.val() === auth.uid"
+          },
+          "ownerName": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "className": {
+            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "round": {
+            ".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,4}$/)"
+          },
+          "prompt": {
+            ".validate": "newData.isString() && newData.val().length <= 200"
+          },
+          "kind": {
+            ".validate": "newData.isString() && newData.val().matches(/^(wall|cloud|qa)$/)"
+          },
+          "state": {
+            ".validate": "newData.isString() && newData.val().matches(/^(open|closed)$/)"
+          },
+          "veil": {
+            ".validate": "newData.isBoolean()"
+          },
+          "moderate": {
+            ".validate": "newData.isBoolean()"
+          },
+          "anon": {
+            ".validate": "newData.isBoolean()"
+          },
+          "maxPer": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 20"
+          },
+          "focus": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "qs": {
+          ".write": "auth != null && root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid",
+          "$round": {
+            ".validate": "$round.matches(/^[0-9]{1,4}$/) && newData.hasChildren(['kind'])",
+            "prompt": {
+              ".validate": "newData.isString() && newData.val().length <= 200"
+            },
+            "kind": {
+              ".validate": "newData.isString() && newData.val().matches(/^(wall|cloud|qa)$/)"
+            },
+            "at": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "players": {
+          "$uid": {
+            ".write": "auth != null && ((auth.uid === $uid && root.child('wallRooms/' + $rid + '/meta').exists() && !root.child('wallRooms/' + $rid + '/kicked/' + auth.uid).exists()) || root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid)",
+            ".validate": "newData.hasChildren(['name'])",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+            },
+            "cls": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
+            },
+            "joinedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "presence": {
+          "$uid": {
+            ".write": "auth != null && ((auth.uid === $uid && root.child('wallRooms/' + $rid + '/meta').exists()) || root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid)",
+            ".validate": "newData.isBoolean()"
+          }
+        },
+        "kicked": {
+          "$uid": {
+            ".write": "auth != null && root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid",
+            ".validate": "newData.isBoolean()"
+          }
+        },
+        "posts": {
+          ".write": "auth != null && root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid",
+          "$round": {
+            ".write": "auth != null && root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid",
+            "$pid": {
+              ".write": "auth != null && (root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid || (!data.exists() && newData.child('uid').val() === auth.uid && root.child('wallRooms/' + $rid + '/players/' + auth.uid).exists() && !root.child('wallRooms/' + $rid + '/kicked/' + auth.uid).exists() && root.child('wallRooms/' + $rid + '/meta/state').val() === 'open' && root.child('wallRooms/' + $rid + '/meta/round').val() === $round) || (data.exists() && !newData.exists() && data.child('uid').val() === auth.uid))",
+              ".validate": "$pid.matches(/^[A-Za-z0-9]{6,40}$/) && newData.hasChildren(['uid', 'text', 'at'])",
+              "uid": {
+                ".validate": "newData.isString() && (!data.exists() || newData.val() === data.val())"
+              },
+              "text": {
+                ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 140 && (!data.exists() || newData.val() === data.val())"
+              },
+              "at": {
+                ".validate": "newData.isNumber()"
+              },
+              "ok": {
+                ".validate": "newData.isBoolean() && root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid"
+              },
+              "hide": {
+                ".validate": "newData.isBoolean() && root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid"
+              },
+              "pin": {
+                ".validate": "newData.isBoolean() && root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid"
+              },
+              "done": {
+                ".validate": "newData.isBoolean() && root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          }
+        },
+        "likes": {
+          ".write": "auth != null && root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid",
+          "$round": {
+            ".write": "auth != null && root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid",
+            "$pid": {
+              "$uid": {
+                ".write": "auth != null && ((root.child('wallRooms/' + $rid + '/meta/ownerUid').val() === auth.uid) || (auth.uid === $uid && root.child('wallRooms/' + $rid + '/players/' + auth.uid).exists() && !root.child('wallRooms/' + $rid + '/kicked/' + auth.uid).exists()))",
+                ".validate": "newData.isBoolean() && newData.val() === true"
+              }
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,288 @@
+<!doctype html>
+<!--
+  【著作權聲明】
+  課堂互動牆（學生頁）— 輸入教室碼加入，依老師的題目輸入文字（便利貼／文字雲／提問），提問可按讚
+  Copyright © 2026 詹宗龍（臺中明道中學）. All rights reserved.
+  本網頁之程式碼、版面與教案設計著作權屬詹宗龍所有，僅供非營利之教育教學使用。
+  未經著作權人書面授權，不得重製、改作、散布或修改本網頁之全部或一部分。
+  罕用漢字補字字型：豆腐烏 Tauhu Oo 20.05 子集（https://tauhu.tw/ ，SIL Open Font License 1.1，見 fonts/OFL.txt）。
+-->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="author" content="詹宗龍（臺中明道中學）">
+<meta name="copyright" content="© 2026 詹宗龍（臺中明道中學）。保留一切權利。">
+<title>學生模式</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23FFD400'/><text x='50' y='72' font-size='64' text-anchor='middle'>💬</text></svg>">
+<link rel="stylesheet" href="fonts/tauhu.css">
+<link rel="stylesheet" href="assets/app.css?v=1">
+</head>
+<body class="stu">
+<header class="topbar">
+  <span class="title">課堂互動牆</span>
+  <span id="roomTag" class="badge st-open" hidden></span>
+  <span class="spacer"></span>
+  <span class="who" id="who"></span>
+</header>
+<main class="stu-page" id="main"><p class="muted center">載入中…</p></main>
+<footer class="site-footer static"><span class="copy">© 2026 詹宗龍（臺中明道中學）</span></footer>
+<script type="module">
+import {
+  bootFirebase, authErrorText, watchRoom, normalizeRoom, DEPARTMENTS, OTHER_CLASS, KINDS, KIND_ICON, KIND_HINT, TEXT_MAX,
+  visiblePosts, sortPosts, playerLabel, cleanText, digits, newPostId, esc, $, toast, ask, patch, hhmm,
+} from './assets/core.js?v=1';
+
+const main = $('#main');
+const params = new URL(location.href).searchParams;
+const slot = params.get('slot') || '';     // 本機測試：同一台電腦模擬多支手機
+const CLOUD_MAX = 20;                       // 文字雲每則字數上限（短詞才好排）
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+let rid = normalizeRoom(params.get('room'));
+if (!rid) codeForm();
+else start();
+
+/** 沒有教室碼：請學生輸入。 */
+function codeForm(msg = '') {
+  main.innerHTML = `
+    <form class="card narrow center" id="fCode">
+      <h2>加入互動牆</h2>
+      <p>輸入投影畫面上的 6 碼教室碼</p>
+      <input id="code" class="code-input" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="例如 7KQ2MX" value="${esc(rid)}">
+      <button class="btn btn-yellow big" style="width:100%;margin-top:12px">加入</button>
+      <p class="note warn">${esc(msg)}</p>
+    </form>`;
+  $('#code').focus();
+  $('#fCode').onsubmit = (e) => {
+    e.preventDefault();
+    const c = normalizeRoom($('#code').value);
+    if (c.length !== 6) { toast('教室碼是 6 碼'); return; }
+    location.href = `?room=${c}${slot ? `&slot=${slot}` : ''}`;
+  };
+}
+
+async function start() {
+  const boot = await bootFirebase(main, { appName: `student${slot ? `-${slot}` : ''}` });
+  if (!boot) return;
+  const { fb } = boot;
+  let { user } = boot;
+  try {
+    if (!user || !user.isAnonymous) user = (await fb.signInAnonymously(fb.auth)).user;
+  } catch (e) {
+    main.innerHTML = `<div class="card narrow center"><h2>無法連線</h2><p>${esc(authErrorText(e))}</p></div>`;
+    return;
+  }
+  const uid = user.uid;
+  const r = (p = '') => fb.ref(fb.db, `wallRooms/${rid}${p}`);
+  const fail = (e) => toast(authErrorText(e));
+
+  const meta = (await fb.get(r('/meta')).catch(() => null))?.val?.();
+  if (!meta) { codeForm(`找不到教室 ${rid}，請確認教室碼，或教室已關閉。`); return; }
+
+  // 上線狀態：老師名單上看得到誰在線上
+  fb.onValue(fb.ref(fb.db, '.info/connected'), (snap) => {
+    if (!snap.val()) return;
+    fb.onDisconnect(r(`/presence/${uid}`)).remove();
+    fb.set(r(`/presence/${uid}`), true).catch(() => {});
+  });
+
+  let s = null;
+  let editing = false;
+  let draft = lsGet(`wall.draft.${rid}`) || '';
+  let sending = false;
+  let hadMe = false;
+
+  watchRoom(fb, rid, (next) => {
+    if (!next) {
+      s = null;
+      main.innerHTML = '<div class="card narrow center"><h2>教室已關閉</h2><p>謝謝參與！</p></div>';
+      return;
+    }
+    const prevRound = s && s.round;
+    s = next;
+    s.me = s.players[uid];
+    if (hadMe && !s.me && !s.kicked[uid]) toast('老師已將你移出名單，確認資料後按加入即可重新加入', 5000);
+    hadMe = !!s.me;
+    if (prevRound && prevRound !== s.round) { toast(`老師換到第 ${s.round} 題`); }
+    $('#roomTag').hidden = false;
+    $('#roomTag').textContent = `${s.meta.className || ''}・${rid}`;
+    render();
+  });
+
+  function render() {
+    if (s.kicked[uid]) {
+      main._html = null;
+      main.innerHTML = '<div class="card narrow center"><h2>這支手機已被老師封鎖</h2><p>無法加入這個教室，請找老師協助。</p></div>';
+      return;
+    }
+    if (!s.me || editing) return joinForm();
+    $('#who').innerHTML = `<button class="btn sm" id="bEdit" title="修改班級、座號、姓名">${esc(playerLabel(s.me))} ✎</button>`;
+    $('#bEdit').onclick = () => { editing = true; main._html = null; render(); };
+    patch(main, wallView());
+    const ta = $('#txt');
+    if (ta && !ta.value && draft) { ta.value = draft; counter(); }
+  }
+
+  /* ── 加入表單：班級 → 座號 → 姓名（座號併進姓名存成「5號 王小明」，同搶答器） ── */
+  function joinForm() {
+    const me = s.me || {};
+    const mt = /^(\d{1,2})號 (.*)$/.exec(me.name || '');
+    const seat = mt ? mt[1] : (lsGet('wall.seat') || '');
+    const name = mt ? mt[2] : (me.name || lsGet('wall.name') || '');
+    const cls = me.cls || lsGet('wall.cls') || '';
+    main._html = null;
+    main.innerHTML = `
+      <form class="card narrow" id="fJoin">
+        <h2>${s.me ? '修改資料' : '加入互動牆'}</h2>
+        <p class="muted">${esc(s.meta.className || '')}・教室碼 ${rid}</p>
+        <label>班級<select id="jCls" required>
+          <option value="">請選擇</option>
+          ${DEPARTMENTS.map((d) => `<optgroup label="${esc(d.name)}">${d.classes.map((c) => `<option ${c === cls ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>`).join('')}
+          <option ${cls === OTHER_CLASS ? 'selected' : ''}>${OTHER_CLASS}</option>
+        </select></label>
+        <label>座號<input id="jSeat" inputmode="numeric" maxlength="2" value="${esc(seat)}" placeholder="例如 5" autocomplete="off"></label>
+        <label>姓名<input id="jName" maxlength="15" value="${esc(name)}" placeholder="例如 王小明" autocomplete="off" required></label>
+        <div class="row">
+          ${s.me ? '<button type="button" class="btn" id="jCancel" style="flex:1">取消</button>' : ''}
+          <button class="btn btn-yellow big" id="jGo" style="flex:2">${s.me ? '儲存' : '加入'}</button>
+        </div>
+      </form>`;
+    $('#jSeat').oninput = (e) => { e.target.value = digits(e.target.value); };
+    if ($('#jCancel')) $('#jCancel').onclick = () => { editing = false; render(); };
+    $('#fJoin').onsubmit = async (e) => {
+      e.preventDefault();
+      const c = $('#jCls').value;
+      const st = digits($('#jSeat').value);
+      const nm = $('#jName').value.replace(/\s+/g, ' ').trim().slice(0, 15);
+      if (!c) return toast('請選擇班級');
+      if (!st || Number(st) < 1) return toast('請輸入座號');
+      if (!nm) return toast('請輸入姓名');
+      lsSet('wall.cls', c); lsSet('wall.seat', st); lsSet('wall.name', nm);
+      $('#jGo').disabled = true;
+      try {
+        await fb.update(r(`/players/${uid}`), { name: `${Number(st)}號 ${nm}`, cls: c, joinedAt: s.me?.joinedAt || Date.now() });
+        editing = false;
+        main._html = null;
+        render();
+      } catch (err) { fail(err); $('#jGo').disabled = false; }
+    };
+  }
+
+  /* ── 作答畫面 ── */
+  const myPosts = () => s.posts.filter((p) => p.uid === uid).sort((a, b) => b.at - a.at);
+  function wallView() {
+    const m = s.meta;
+    const mine = myPosts();
+    const left = Math.max(0, Number(m.maxPer || 3) - mine.length);
+    const open = m.state === 'open';
+    const cloud = m.kind === 'cloud';
+    const max = cloud ? CLOUD_MAX : TEXT_MAX;
+    const can = open && left > 0 && m.prompt !== undefined;
+    const why = !open ? '老師暫停輸入中' : left <= 0 ? `本題已送出 ${mine.length} 則（上限 ${m.maxPer} 則）` : '';
+    return `
+      <section class="q-card">
+        <div class="q-kind">${KIND_ICON[m.kind]} ${KINDS[m.kind]}・第 ${esc(s.round)} 題</div>
+        <h2 class="q-prompt">${m.prompt ? esc(m.prompt) : '<span class="muted">等老師出題…</span>'}</h2>
+        <p class="q-hint">${esc(KIND_HINT[m.kind])}${m.moderate ? '（老師審核後才會投影）' : ''}${m.anon ? '・投影不顯示姓名' : ''}</p>
+      </section>
+      <form class="send ${can ? '' : 'off'}" id="fSend">
+        ${cloud ? `<input id="txt" data-keep-focus="txt" maxlength="${max}" autocomplete="off" placeholder="輸入一個詞或短句" ${can ? '' : 'disabled'}>`
+          : `<textarea id="txt" data-keep-focus="txt" maxlength="${max}" rows="3" placeholder="${m.kind === 'qa' ? '輸入你的問題…' : '輸入你的想法…'}" ${can ? '' : 'disabled'}></textarea>`}
+        <div class="send-row">
+          <span class="cnt" id="cnt">0／${max}</span>
+          <span class="left">${why ? esc(why) : `還可送出 ${left} 則`}</span>
+          <button class="btn btn-yellow" id="bSend" ${can ? '' : 'disabled'}>送出 ➤</button>
+        </div>
+      </form>
+      ${mine.length ? `<section class="mine"><h3>我送出的（${mine.length}）</h3><ul class="mylist">${mine.map((p) => `
+        <li><div class="my-text">${esc(p.text)}</div>
+          <div class="my-foot"><span class="muted">${hhmm(p.at)}</span>${statusTag(p)}
+            ${m.kind === 'qa' ? `<span>👍 ${p.likes}</span>` : ''}
+            <button class="btn sm danger" data-del="${p.pid}">刪除</button></div></li>`).join('')}</ul></section>` : ''}
+      ${othersHTML()}`;
+  }
+  function statusTag(p) {
+    if (p.hide) return '<span class="tag off">未投影</span>';
+    if (s.meta.moderate && !p.ok) return '<span class="tag wait">等待審核</span>';
+    if (p.done) return '<span class="tag ok">✔ 已回答</span>';
+    if (p.pin) return '<span class="tag ok">📌 置頂</span>';
+    return '<span class="tag ok">已投影</span>';
+  }
+  function othersHTML() {
+    const m = s.meta;
+    if (m.veil) return '<section class="others"><p class="muted center">老師公開後才看得到大家的內容</p></section>';
+    const list = sortPosts(visiblePosts(s).filter((p) => p.uid !== uid), m.kind);
+    if (!list.length) return '';
+    if (m.kind === 'qa') {
+      return `<section class="others"><h3>大家的問題（按 👍 支持想問的）</h3><ul class="olist">${list.map((p) => {
+        const liked = !!p.likedBy[uid];
+        return `<li class="${p.done ? 'done' : ''}"><button class="like${liked ? ' on' : ''}" data-like="${p.pid}" aria-pressed="${liked}">👍 <b>${p.likes}</b></button>
+          <div class="o-text">${esc(p.text)}${p.done ? '<small>✔ 已回答</small>' : ''}</div></li>`;
+      }).join('')}</ul></section>`;
+    }
+    return `<section class="others"><h3>大家的${m.kind === 'cloud' ? '詞' : '想法'}（${list.length}）</h3>
+      <ul class="olist plain">${list.map((p) => `<li><div class="o-text">${esc(p.text)}</div></li>`).join('')}</ul></section>`;
+  }
+
+  function counter() {
+    const ta = $('#txt');
+    if (!ta) return;
+    const c = $('#cnt');
+    if (c) c.textContent = `${[...ta.value].length}／${ta.maxLength}`;
+  }
+  main.addEventListener('input', (e) => {
+    if (e.target.id !== 'txt') return;
+    draft = e.target.value;
+    lsSet(`wall.draft.${rid}`, draft);
+    counter();
+  });
+  main.addEventListener('keydown', (e) => {
+    // 電腦：Ctrl／⌘＋Enter 送出；文字雲輸入框按 Enter 就送出
+    if (e.target.id === 'txt' && e.key === 'Enter' && (e.ctrlKey || e.metaKey || e.target.tagName === 'INPUT') && !e.isComposing) {
+      e.preventDefault();
+      $('#fSend').requestSubmit();
+    }
+  });
+  main.addEventListener('submit', async (e) => {
+    if (e.target.id !== 'fSend') return;
+    e.preventDefault();
+    if (sending || !s) return;
+    const m = s.meta;
+    const max = m.kind === 'cloud' ? CLOUD_MAX : TEXT_MAX;
+    const text = cleanText($('#txt').value, max);
+    if (!text) { toast('請先輸入內容'); return; }
+    if (m.state !== 'open') { toast('老師暫停輸入中'); return; }
+    if (myPosts().length >= Number(m.maxPer || 3)) { toast('已達本題上限'); return; }
+    if (myPosts().some((p) => p.text === text)) { toast('這句你已經送過了'); return; }
+    sending = true;
+    $('#bSend').disabled = true;
+    try {
+      await fb.set(r(`/posts/${s.round}/${newPostId(uid)}`), { uid, text, at: Date.now() });
+      draft = ''; lsSet(`wall.draft.${rid}`, '');
+      const ta = $('#txt'); if (ta) { ta.value = ''; counter(); }
+      toast(m.moderate ? '已送出，等老師審核' : '已送出 ✓');
+    } catch (err) { fail(err); }
+    sending = false;
+    if ($('#bSend')) $('#bSend').disabled = false;
+    main._html = null; render();
+  });
+  main.addEventListener('click', async (e) => {
+    const d = e.target.closest('[data-del]');
+    if (d) {
+      if (!await ask({ title: '刪除這則？', message: '刪除後投影上也會消失。', ok: '刪除', danger: true })) return;
+      fb.remove(r(`/posts/${s.round}/${d.dataset.del}`)).catch(fail);
+      return;
+    }
+    const l = e.target.closest('[data-like]');
+    if (l) {
+      const pid = l.dataset.like;
+      const p = s.posts.find((x) => x.pid === pid);
+      fb.set(r(`/likes/${s.round}/${pid}/${uid}`), p && p.likedBy[uid] ? null : true).catch(fail);
+    }
+  });
+}
+</script>
+</body>
+</html>
