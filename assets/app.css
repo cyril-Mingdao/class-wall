@@ -397,3 +397,7 @@ body.fit #main { padding: 10px 14px 14px; max-width: none; width: 100%; margin: 
 .qw.pos.on { color: var(--yellow); } .qw.neg.on { color: #e3e8ef; }
 .qw sup { font-size: .45em; margin-left: .08em; vertical-align: super; color: var(--white); }
 .qw .cw-tl { display: block; font-size: .36em; font-weight: 700; opacity: .9; font-family: "Charis SIL", "Noto Sans", system-ui, sans-serif; }
+
+/* v06：QR 收合後不佔版面，只在頂欄 A− 左邊留一顆 QR 圖示鈕 */
+.qr-btn { display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; }
+.qr-btn svg { display: block; }

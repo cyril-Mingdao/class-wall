@@ -87,7 +87,7 @@ export async function loadFirebase({ appName } = {}) {
   } catch {}
   let cfg;
   try {
-    cfg = await import('../config/firebase-config.js?v=5');
+    cfg = await import('../config/firebase-config.js?v=6');
   } catch {
     throw Object.assign(new Error('NO_CONFIG'), { code: 'NO_CONFIG' });
   }

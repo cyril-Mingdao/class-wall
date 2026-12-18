@@ -3,8 +3,8 @@
  * wall.js — 投影舞台的畫面：便利貼牆、文字雲、提問（按讚排序）、放大顯示。
  * 教師模式（owner）每則貼文多一排管理鈕：data-act＝pin 置頂｜focus 放大｜done 已回答｜hide 隱藏｜del 刪除｜ok 通過審核。
  */
-import { esc, playerLabel, visiblePosts, pendingPosts, sortPosts, KINDS, KIND_ICON, hhmm } from './core.js?v=5';
-import { FEELINGS, FEEL_INDEX, FEEL_LV, FEEL_VIEWS, FEEL_VIEW_ICON } from './feel.js?v=5';
+import { esc, playerLabel, visiblePosts, pendingPosts, sortPosts, KINDS, KIND_ICON, hhmm } from './core.js?v=6';
+import { FEELINGS, FEEL_INDEX, FEEL_LV, FEEL_VIEWS, FEEL_VIEW_ICON } from './feel.js?v=6';
 
 const nameOf = (s, p) => (s.meta.anon ? '' : playerLabel(s.players[p.uid]) || '（已離開）');
 
