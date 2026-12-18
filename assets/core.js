@@ -68,6 +68,7 @@ export const DEFAULT_META = {
   anon: false,         // true：投影不顯示姓名
   maxPer: 3,           // 每人每題最多幾則（1～20）
   focus: '',           // 放大顯示的那一則 pid（空字串＝沒有）
+  feelView: 'cloud',   // v05 情緒題投影：cloud 文字雲｜split 二分法｜quad 象限分布（老師切換）
 };
 
 /* ── Firebase ── */
@@ -86,7 +87,7 @@ export async function loadFirebase({ appName } = {}) {
   } catch {}
   let cfg;
   try {
-    cfg = await import('../config/firebase-config.js?v=4');
+    cfg = await import('../config/firebase-config.js?v=5');
   } catch {
     throw Object.assign(new Error('NO_CONFIG'), { code: 'NO_CONFIG' });
   }

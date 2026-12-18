@@ -356,3 +356,44 @@ body.fit #main { padding: 10px 14px 14px; max-width: none; width: 100%; margin: 
   .qr-panel, .room.owner .qr-panel { width: 100%; order: -1; }
   .qp-img { flex: 0 0 auto; height: min(62vw, 42dvh, 360px); }
 }
+
+/* ══ v05：情緒題三種檢視（文字雲／二分法／象限分布） ══════════════ */
+.fv-seg { display: inline-flex; gap: 0; border: 2px solid var(--yellow); border-radius: 999px; overflow: hidden; flex: 0 0 auto; }
+.fv-seg .fv { border: 0; background: transparent; color: var(--yellow); font-weight: 800; padding: 3px 12px; cursor: pointer; white-space: nowrap; font-size: .9rem; }
+.fv-seg .fv + .fv { border-left: 2px solid var(--yellow); }
+.fv-seg .fv.on { background: var(--yellow); color: var(--black); }
+.fv-seg .fv:hover:not(.on), .fv-seg .fv:focus-visible { background: #3a2a00; outline: none; }
+.fv-seg.wide { display: flex; margin-top: 8px; }
+.fv-seg.wide .fv { flex: 1; padding: 6px 4px; }
+.feel-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 28px; flex: 0 0 auto; font-size: calc(1.15rem * var(--fs)); font-weight: 800; }
+.feel-legend .fl { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.feel-legend .fl i { width: .9em; height: .9em; border-radius: 4px; align-self: center; }
+.feel-legend .fl.pos { color: var(--yellow); } .feel-legend .fl.pos i { background: var(--yellow); }
+.feel-legend .fl.neg { color: #c9d1dc; } .feel-legend .fl.neg i { background: #9fb0c6; }
+.feel-legend b { font-size: 1.3em; color: var(--white); margin-left: 4px; }
+.feel-legend small { color: var(--grey-l); font-size: .75em; }
+.feel-one { flex: 1; min-height: 0; display: flex; }
+.feel-one .cloud { flex: 1; }
+/* 象限：左負右正 × 上強下弱 */
+.quad { position: relative; flex: 1; min-height: 300px; container-type: size; border-radius: var(--radius); overflow: hidden; }
+.q-bg { position: absolute; width: 50%; height: 50%; }
+.q-bg.q-ns { left: 0; top: 0; background: #1f242c; } .q-bg.q-ps { right: 0; top: 0; background: #332b00; }
+.q-bg.q-nw { left: 0; bottom: 0; background: #181b20; } .q-bg.q-pw { right: 0; bottom: 0; background: #241f00; }
+.q-ax { position: absolute; background: var(--white); opacity: .55; }
+.q-ax.x { left: 0; right: 0; top: 50%; height: 2px; }
+.q-ax.y { top: 0; bottom: 0; left: 50%; width: 2px; }
+.qlab { position: absolute; display: inline-flex; align-items: baseline; gap: 4px; font-weight: 900; font-size: calc(clamp(.8rem, 2.6cqmin, 1.3rem) * var(--fs)); padding: 2px 10px; border-radius: 999px; white-space: nowrap; z-index: 50; }
+.qlab b { font-size: 1.25em; } .qlab small { font-size: .75em; font-weight: 700; }
+.qlab.q-ps, .qlab.q-pw { right: 8px; background: var(--yellow); color: var(--black); }
+.qlab.q-ns, .qlab.q-nw { left: 8px; background: #c9d1dc; color: var(--black); }
+.qlab.q-ps, .qlab.q-ns { top: 8px; } .qlab.q-pw, .qlab.q-nw { bottom: 8px; }
+.q-tick { position: absolute; font-weight: 800; color: var(--white); opacity: .7; font-size: calc(clamp(.7rem, 2cqmin, 1rem) * var(--fs)); white-space: nowrap; z-index: 40; background: rgba(17,17,17,.7); padding: 0 6px; border-radius: 6px; }
+.q-tick.t-s { left: 50%; top: 4px; transform: translateX(-50%); }
+.q-tick.t-w { left: 50%; bottom: 4px; transform: translateX(-50%); }
+.q-tick.t-n { left: 4px; top: 50%; transform: translateY(-50%); }
+.q-tick.t-p { right: 4px; top: 50%; transform: translateY(-50%); }
+.qw { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; line-height: 1.05; text-align: center; font-weight: 800; font-size: calc(clamp(.7rem, 2.5cqmin, 1.5rem) * var(--k, 1) * var(--fs)); color: var(--white); opacity: .22; transition: opacity .3s, font-size .3s; }
+.qw.on { opacity: 1; font-weight: 900; text-shadow: 0 0 6px #111, 0 0 2px #111; }
+.qw.pos.on { color: var(--yellow); } .qw.neg.on { color: #e3e8ef; }
+.qw sup { font-size: .45em; margin-left: .08em; vertical-align: super; color: var(--white); }
+.qw .cw-tl { display: block; font-size: .36em; font-weight: 700; opacity: .9; font-family: "Charis SIL", "Noto Sans", system-ui, sans-serif; }

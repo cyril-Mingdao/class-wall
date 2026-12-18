@@ -3,8 +3,8 @@
  * wall.js — 投影舞台的畫面：便利貼牆、文字雲、提問（按讚排序）、放大顯示。
  * 教師模式（owner）每則貼文多一排管理鈕：data-act＝pin 置頂｜focus 放大｜done 已回答｜hide 隱藏｜del 刪除｜ok 通過審核。
  */
-import { esc, playerLabel, visiblePosts, pendingPosts, sortPosts, KINDS, KIND_ICON, hhmm } from './core.js?v=4';
-import { FEELINGS, FEEL_INDEX } from './feel.js?v=4';
+import { esc, playerLabel, visiblePosts, pendingPosts, sortPosts, KINDS, KIND_ICON, hhmm } from './core.js?v=5';
+import { FEELINGS, FEEL_INDEX, FEEL_LV, FEEL_VIEWS, FEEL_VIEW_ICON } from './feel.js?v=5';
 
 const nameOf = (s, p) => (s.meta.anon ? '' : playerLabel(s.players[p.uid]) || '（已離開）');
 
@@ -72,28 +72,82 @@ function cloudHTML(s, owner) {
     <span class="cw c${i % 5}" data-w="${(t.n / max).toFixed(3)}" data-n="${t.n}" title="${t.n} 人">${esc(t.text)}${t.n > 1 ? `<sup>${t.n}</sup>` : ''}</span>`).join('')}</div>`;
 }
 
-/** 情緒：左正面、右負面，各自一朵文字雲（字下方小字臺羅），標題列顯示人次與比例。 */
-function feelHTML(s) {
+/** 情緒題：依 meta.feelView 切換三種檢視（v05，預設文字雲）。 */
+function feelHTML(s, owner) {
   const list = visiblePosts(s);
+  const view = FEEL_VIEWS[s.meta.feelView] ? s.meta.feelView : 'cloud';
   if (!list.length) return emptyHTML(s);
   const side = { pos: [], neg: [] };
   for (const p of list) { const f = FEEL_INDEX.get(p.text.trim()); (f ? side[f.side] : side.pos).push(p); }
   const total = list.length;
-  const col = (k) => {
-    const terms = cloudTerms(side[k]);
-    const max = terms.length ? terms[0].n : 1;
-    const pct = Math.round((side[k].length / total) * 100);
-    return `<section class="feel-col ${k}">
-      <h2 class="feel-head"><span>${FEELINGS[k].icon} ${FEELINGS[k].label}</span><b>${side[k].length}</b><small>人次・${pct}%</small></h2>
-      ${terms.length ? `<div class="cloud" data-cloud>${terms.map((t, i) => {
-        const f = FEEL_INDEX.get(t.text);
-        return `<span class="cw ${k}${i % 3}" data-w="${(t.n / max).toFixed(3)}" title="${t.n} 人">${esc(t.text)}${t.n > 1 ? `<sup>${t.n}</sup>` : ''}${f ? `<small class="cw-tl">${esc(f.tl)}</small>` : ''}</span>`;
-      }).join('')}</div>` : '<div class="bigmsg sm">還沒有人選</div>'}
-    </section>`;
+  const pct = (k) => Math.round((side[k].length / total) * 100);
+  const bar = `<div class="feel-bar" title="正面 ${side.pos.length}・負面 ${side.neg.length}"><i style="flex:${side.pos.length || 0.0001}"></i><i class="n" style="flex:${side.neg.length || 0.0001}"></i></div>`;
+  const word = (t, cls, max) => {
+    const f = FEEL_INDEX.get(t.text);
+    return `<span class="cw ${cls}" data-w="${(t.n / max).toFixed(3)}" title="${t.n} 人">${esc(t.text)}${t.n > 1 ? `<sup>${t.n}</sup>` : ''}${f ? `<small class="cw-tl">${esc(f.tl)}</small>` : ''}</span>`;
   };
-  return `<div class="feel-wall">
-    <div class="feel-bar" title="正面 ${side.pos.length}・負面 ${side.neg.length}"><i style="flex:${side.pos.length || 0.0001}"></i><i class="n" style="flex:${side.neg.length || 0.0001}"></i></div>
-    <div class="feel-cols">${col('pos')}${col('neg')}</div></div>`;
+  if (view === 'split') {
+    const col = (k) => {
+      const terms = cloudTerms(side[k]);
+      const max = terms.length ? terms[0].n : 1;
+      return `<section class="feel-col ${k}">
+        <h2 class="feel-head"><span>${FEELINGS[k].icon} ${FEELINGS[k].label}</span><b>${side[k].length}</b><small>人次・${pct(k)}%</small></h2>
+        ${terms.length ? `<div class="cloud" data-cloud>${terms.map((t, i) => word(t, `${k}${i % 3}`, max)).join('')}</div>` : '<div class="bigmsg sm">還沒有人選</div>'}
+      </section>`;
+    };
+    return `<div class="feel-wall">${bar}<div class="feel-cols">${col('pos')}${col('neg')}</div></div>`;
+  }
+  const legend = `<div class="feel-legend">${['pos', 'neg'].map((k) => `<span class="fl ${k}"><i></i>${FEELINGS[k].icon} ${FEELINGS[k].label}<b>${side[k].length}</b><small>人次・${pct(k)}%</small></span>`).join('')}</div>`;
+  if (view === 'quad') return `<div class="feel-wall">${legend}${quadHTML(list)}</div>`;
+  // 文字雲：正負合成一朵，顏色分正負
+  const terms = cloudTerms(list);
+  const max = terms[0].n;
+  return `<div class="feel-wall">${legend}<div class="feel-one"><div class="cloud" data-cloud data-one>${terms.map((t, i) => {
+    const f = FEEL_INDEX.get(t.text);
+    return word(t, `${f ? f.side : 'pos'}${i % 3}`, max);
+  }).join('')}</div></div></div>`;
+}
+
+/**
+ * 象限分布：左負右正 × 上感受強、下感受弱（同情緒象限網站）。每小類一欄，靠中心較溫和、越往外越強烈；
+ * 上下位置＝強度（5.5 在中線）。66 個詞全部淡淡標在原位，有人選的亮起來、字依人數放大。
+ */
+const Q_COLW = 8.6, Q_TOP = 15, Q_BOT = 86;
+const qY = (lv) => (lv >= 5.5 ? 50 - ((lv - 5.5) / 4.5) * (50 - Q_TOP) : 50 + ((5.5 - lv) / 4.5) * (Q_BOT - 50));
+function quadHTML(list) {
+  const cnt = new Map();
+  for (const p of list) { const k = p.text.trim(); if (FEEL_INDEX.has(k)) cnt.set(k, (cnt.get(k) || 0) + 1); }
+  const max = Math.max(1, ...cnt.values());
+  const qn = { ps: 0, pw: 0, ns: 0, nw: 0 };
+  const words = [];
+  for (const [k, sd] of Object.entries(FEELINGS)) {
+    const sgn = k === 'pos' ? 1 : -1;
+    const n = sd.groups.length;
+    sd.groups.forEach((g, gi) => {
+      const gx = 50 + sgn * (n - 1 - gi + 0.5) * Q_COLW;   // groups 由強烈小類排到溫和小類：最後一類貼中線
+      g.words.map(([h, tl]) => ({ h, tl, lv: FEEL_LV[h] ?? 5 })).sort((a, b) => b.lv - a.lv).forEach((w, j) => {
+        const c = cnt.get(w.h) || 0;
+        const q = `${k[0]}${w.lv > 5.5 ? 's' : 'w'}`;
+        qn[q] += c;
+        words.push(`<span class="qw ${k}${c ? ' on' : ''}" style="left:${(gx + (j % 2 ? 1 : -1) * Q_COLW * 0.25).toFixed(2)}%;top:${qY(w.lv).toFixed(2)}%;--k:${c ? (1.15 + 1.05 * Math.sqrt(c / max)).toFixed(3) : 0.78}${c ? `;z-index:${10 + c}` : ''}" title="${esc(w.h)} ${esc(w.tl)}${c ? `・${c} 人` : ''}">${esc(w.h)}${c ? `<sup>${c}</sup><small class="cw-tl">${esc(w.tl)}</small>` : ''}</span>`);
+      });
+    });
+  }
+  const lab = (q, t) => `<span class="qlab q-${q}">${t}<b>${qn[q]}</b><small>人次</small></span>`;
+  return `<div class="quad">
+    <div class="q-bg q-ns"></div><div class="q-bg q-ps"></div><div class="q-bg q-nw"></div><div class="q-bg q-pw"></div>
+    <i class="q-ax x"></i><i class="q-ax y"></i>
+    ${lab('ns', '負向・感受強')}${lab('ps', '正向・感受強')}${lab('nw', '負向・感受弱')}${lab('pw', '正向・感受弱')}
+    <span class="q-tick t-s">▲ 強</span><span class="q-tick t-w">▼ 弱</span><span class="q-tick t-n">◀ 負向</span><span class="q-tick t-p">正向 ▶</span>
+    ${words.join('')}
+  </div>`;
+}
+
+/** 教師用：情緒題檢視切換鈕（投影上方、控制區都放）。 */
+export function feelViewSegHTML(s, cls = '') {
+  const v = FEEL_VIEWS[s.meta.feelView] ? s.meta.feelView : 'cloud';
+  return `<span class="fv-seg ${cls}" role="group" aria-label="情緒檢視">${Object.entries(FEEL_VIEWS).map(([k, t]) =>
+    `<button class="fv${v === k ? ' on' : ''}" data-act="feelView" data-v="${k}" aria-pressed="${v === k}">${FEEL_VIEW_ICON[k]} ${t}</button>`).join('')}</span>`;
 }
 
 function emptyHTML(s) {
@@ -115,7 +169,7 @@ export function stageHTML(s, { owner = false } = {}) {
     return `<div class="bigmsg veil">🙈 已收到 <b>${n}</b> 則<small>老師公開後才會顯示</small></div>`;
   }
   const k = s.meta.kind;
-  const body = k === 'cloud' ? cloudHTML(s, owner) : k === 'qa' ? qaHTML(s, owner) : k === 'feel' ? feelHTML(s) : wallHTML(s, owner);
+  const body = k === 'cloud' ? cloudHTML(s, owner) : k === 'qa' ? qaHTML(s, owner) : k === 'feel' ? feelHTML(s, owner) : wallHTML(s, owner);
   return `${owner && s.meta.veil ? '<div class="veil-bar">🙈 目前投影「不公開」，學生畫面與監看分頁只看到則數</div>' : ''}${body}`;
 }
 
@@ -156,7 +210,7 @@ function layoutOne(box) {
   const W = box.clientWidth, H = box.clientHeight;
   if (W < 40 || H < 40) return;
   const words = [...box.querySelectorAll('.cw')];
-  const base = Math.min(W / (box.closest('.feel-col') ? 5 : 7), H / 4.2, 140);
+  const base = Math.min(W / (box.closest('.feel-col') ? 5 : box.hasAttribute('data-one') ? 6 : 7), H / (box.hasAttribute('data-one') ? 4.6 : 4.2), 140);
   for (let scale = 1, tries = 0; tries < 10; tries++, scale *= 0.86) {
     const placed = [];
     let ok = true;

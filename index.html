@@ -17,7 +17,7 @@
 <title>課堂互動牆・投影</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%23FFD400'/><text x='50' y='72' font-size='64' text-anchor='middle'>💬</text></svg>">
 <link rel="stylesheet" href="fonts/tauhu.css">
-<link rel="stylesheet" href="assets/app.css?v=4">
+<link rel="stylesheet" href="assets/app.css?v=5">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
@@ -39,9 +39,9 @@ import {
   bootFirebase, isTeacherUser, teacherName, mountAccountMenu, googleSignIn, authErrorText, watchRoom, newRoomId, normalizeRoom,
   DEFAULT_META, KINDS, KIND_ICON, KIND_HINT, PROMPT_MAX, visiblePosts, pendingPosts, playerLabel, seatOf, cleanClassName, cleanText,
   esc, $, toast, ask, patch, qrImg, rocDate, hhmm,
-} from './assets/core.js?v=4';
-import { stageHTML, pendingHTML, focusHTML, layoutCloud } from './assets/wall.js?v=4';
-import { PRESETS } from './assets/feel.js?v=4';
+} from './assets/core.js?v=5';
+import { stageHTML, pendingHTML, focusHTML, layoutCloud, feelViewSegHTML } from './assets/wall.js?v=5';
+import { PRESETS } from './assets/feel.js?v=5';
 const presetsHTML = (cls = '') => `<div class="presets ${cls}">${PRESETS.map((p, i) => `<button type="button" class="preset" data-preset="${i}" title="題型：${KINDS[p.kind]}"><span>${KIND_ICON[p.kind]}</span>${esc(p.prompt)}</button>`).join('')}</div>`;
 
 const main = $('#main');
@@ -206,7 +206,8 @@ async function createRoom(fb, user, className, prompt, kind) {
   for (let i = 0; i < 5; i++) {
     const rid = newRoomId();
     if ((await fb.get(fb.ref(fb.db, `wallRooms/${rid}/meta`))).exists()) continue;
-    await fb.set(fb.ref(fb.db, `wallRooms/${rid}/meta`), { ...DEFAULT_META, prompt, kind, ownerUid: user.uid, ownerName, className, createdAt: fb.serverTimestamp() });
+    const { feelView, ...meta0 } = DEFAULT_META;
+    await fb.set(fb.ref(fb.db, `wallRooms/${rid}/meta`), { ...meta0, prompt, kind, ownerUid: user.uid, ownerName, className, createdAt: fb.serverTimestamp() });
     await fb.set(fb.ref(fb.db, `wallRooms/${rid}/qs/1`), { prompt, kind, at: Date.now() });
     await fb.set(fb.ref(fb.db, `wallOwners/${user.uid}/${rid}`), Date.now());
     await fb.set(fb.ref(fb.db, `wallLive/${rid}`), { ownerUid: user.uid, ownerName, className, prompt, createdAt: Date.now(), n: 0 });
@@ -288,6 +289,7 @@ function enterRoom(fb, rid, { owner, user = null }) {
     }).catch(() => {});
   }
 
+  // v05：headHTML 用到 owner（情緒題檢視切換鈕只給教師模式）
   function headHTML() {
     const m = s.meta;
     const url = joinUrl(rid);
@@ -302,6 +304,7 @@ function enterRoom(fb, rid, { owner, user = null }) {
       </div>`}
       <div class="prompt-line">
         <span class="kind-tag">${KIND_ICON[m.kind]} ${KINDS[m.kind]}</span>
+        ${owner && m.kind === 'feel' ? feelViewSegHTML(s) : ''}
         <h1 class="prompt">${m.prompt ? esc(m.prompt) : '<span class="muted">（老師還沒出題）</span>'}</h1>
         <span class="pl-meta"><span class="badge ${m.state === 'open' ? 'st-open' : 'st-locked'}">${m.state === 'open' ? '輸入中' : '暫停輸入'}</span>
           <b class="cnt">${n}</b> 則</span>
@@ -350,6 +353,7 @@ function enterRoom(fb, rid, { owner, user = null }) {
         <button class="btn big ${m.state === 'open' ? '' : 'btn-yellow'}" data-act="toggleOpen">${m.state === 'open' ? '⏸ 暫停輸入' : '▶ 開放輸入'}</button>
         <button class="btn big ${m.veil ? 'btn-yellow' : ''}" data-act="toggleVeil">${m.veil ? '👁 公開顯示' : '🙈 先不公開'}</button>
       </div>
+      ${m.kind === 'feel' ? `<div class="fv-ctl"><span class="flabel">情緒投影方式</span>${feelViewSegHTML(s, 'wide')}</div>` : ''}
       <label class="chk"><input type="checkbox" data-set="moderate" ${m.moderate ? 'checked' : ''}> 審核後才顯示</label>
       <label class="chk"><input type="checkbox" data-set="anon" ${m.anon ? 'checked' : ''}> 投影不顯示姓名（匿名）</label>
       <label class="chk">每人每題最多
@@ -454,6 +458,7 @@ function enterRoom(fb, rid, { owner, user = null }) {
       }
       case 'toggleOpen': setMeta({ state: s.meta.state === 'open' ? 'closed' : 'open' }); break;
       case 'toggleVeil': setMeta({ veil: !s.meta.veil }); break;
+      case 'feelView': if (b.dataset.v !== s.meta.feelView) setMeta({ feelView: b.dataset.v }); break;
       case 'pin': {
         const o = { [`posts/${s.round}/${pid}/pin`]: post.pin ? null : true };
         // 提問的置頂＝「正在回答」，一次只放一題

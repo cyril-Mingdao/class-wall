@@ -83,6 +83,9 @@
           "focus": {
             ".validate": "newData.isString() && newData.val().length <= 40"
           },
+          "feelView": {
+            ".validate": "newData.isString() && newData.val().matches(/^(cloud|split|quad)$/)"
+          },
           "$other": {
             ".validate": false
           }
